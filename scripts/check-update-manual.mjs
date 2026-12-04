@@ -5,8 +5,8 @@ const feed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '0.6.1',
-      url: 'https://example.com/jssandbox/JsSandbox-0.6.1-Setup.exe',
+      version: '2.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
       notes: 'Settings update check test.',
       publishedAt: '2026-11-24'
     })

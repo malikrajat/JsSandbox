@@ -1,6 +1,6 @@
 appId: com.jssandbox.app
 productName: JsSandbox
-copyright: Copyright (c) 2026 Rajat Malik
+copyright: Copyright (c) 2025-2026 Rajat Malik and JsSandbox contributors
 directories:
   buildResources: build
   output: release

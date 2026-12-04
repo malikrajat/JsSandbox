@@ -2,14 +2,14 @@ import { createServer } from 'node:http'
 import { _electron as electron } from 'playwright-core'
 
 const release = {
-  tag_name: 'v0.6.1',
-  html_url: 'https://github.com/malikrajat/JSandbox/releases/tag/v0.6.1',
+  tag_name: 'v2.0.1',
+  html_url: 'https://github.com/malikrajat/JSandbox/releases/tag/v2.0.1',
   body: 'GitHub release notes from the local test server.',
   published_at: '2026-12-01T10:00:00Z',
   assets: [
     {
-      name: 'JsSandbox-0.6.1-Setup.exe',
-      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-0.6.1-Setup.exe'
+      name: 'JsSandbox-2.0.1-Setup.exe',
+      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-2.0.1-Setup.exe'
     }
   ]
 }

@@ -5,8 +5,8 @@ const updateFeed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '0.6.1',
-      url: 'https://example.com/jssandbox/JsSandbox-0.6.1-Setup.exe',
+      version: '2.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
       notes:
         'New workspace logo and taskbar icon.\nUpdate prompts with system notifications.\nDeveloper and hire section with references.',
       publishedAt: '2026-11-24'

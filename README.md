@@ -1,11 +1,11 @@
 # JsSandbox
 
-**A free, open-source JavaScript playground for your desktop.**
+**Version 2.0.0** — a free, open-source JavaScript playground for your desktop.
 
 JsSandbox is a from-scratch, MIT-licensed scratchpad where JavaScript, TypeScript,
 JSX, and TSX run as you type. It is not affiliated with, copied from, or built on
 top of any commercial application. There is no subscription, license key, or
-locked tier.
+locked tier. See [CHANGELOG.md](CHANGELOG.md) for the release history.
 
 ![JsSandbox screenshot](docs/screenshot.png)
 
@@ -254,7 +254,7 @@ The prompt offers **Update now**, **Remind me later** and **Skip this version**:
   appears. A manual **Check for updates** still shows it.
 
 Publish the installer as a GitHub release asset named like
-`JsSandbox-0.6.0-Setup.exe`. JsSandbox detects the newest non-prerelease release and
+`JsSandbox-2.0.0-Setup.exe`. JsSandbox detects the newest non-prerelease release and
 selects the matching asset for the current platform. The default repository is
 read from `package.json` (`malikrajat/JSandbox` in this build) and can be
 overridden without rebuilding:
@@ -269,10 +269,10 @@ in **Settings → Advanced**. The feed is a small JSON file:
 
 ```json
 {
-  "version": "0.6.0",
-  "url": "https://example.com/jssandbox/JsSandbox-0.6.0-Setup.exe",
+  "version": "2.0.0",
+  "url": "https://example.com/jssandbox/JsSandbox-2.0.0-Setup.exe",
   "notes": "What changed in this release.",
-  "publishedAt": "2026-12-01"
+  "publishedAt": "2026-12-04"
 }
 ```
 
@@ -406,7 +406,7 @@ recruiters, project managers and teams looking for senior frontend leadership.
 
 ## License
 
-MIT © 2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE).
+MIT © 2025–2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE).
 
 
 

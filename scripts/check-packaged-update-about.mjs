@@ -6,8 +6,8 @@ const feed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '0.6.1',
-      url: 'https://example.com/jssandbox/JsSandbox-0.6.1-Setup.exe',
+      version: '2.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
       notes: 'Packaged update prompt smoke test.',
       publishedAt: '2026-12-01'
     })
@@ -47,7 +47,7 @@ await page.getByRole('button', { name: 'Remind me later' }).click()
 await page.waitForTimeout(250)
 
 const notificationResult = await page.evaluate(() =>
-  window.jssandbox.notifyUpdate({ version: '0.6.1', notes: 'Packaged notification smoke test' })
+  window.jssandbox.notifyUpdate({ version: '2.0.1', notes: 'Packaged notification smoke test' })
 )
 console.log('packaged native notification accepted:', notificationResult)
 

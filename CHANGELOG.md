@@ -1,0 +1,172 @@
+# Changelog
+
+All notable changes to JsSandbox are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [2.0.0] - 2026-12-04
+
+This is the first public 2.x release of JsSandbox. Because no earlier changelog
+was maintained, this entry documents the complete feature set shipped in 2.0.0
+alongside the changes that define the release.
+
+### Highlights
+
+- A from-scratch, MIT-licensed desktop JavaScript playground with no account,
+  subscription, license key or locked tier.
+- JavaScript, TypeScript, JSX and TSX execution through esbuild.
+- Three runtimes: Node.js, a sandboxed browser and a Node.js + DOM hybrid.
+- Package-aware Monaco editing with inline Error Lens diagnostics.
+- In-app npm package management with automatic type declarations.
+- Optional bring-your-own-key AI assistant supporting more than 40 providers.
+- Built-in GitHub Releases and custom JSON feed update checks.
+
+### Added
+
+#### Workspace and workflow
+
+- Multiple tabs with independent code, language, runtime and output.
+- Open, save and save-as from the File menu, with automatic language detection
+  and reopening of recently closed tabs.
+- Snippet library for saving, searching and reopening reusable code.
+- Persistent workspace that restores tabs, snippets, themes, settings,
+  environment variables, code and layout across restarts.
+- Working-directory picker so imports resolve from any project.
+- Resizable editor/output and console/preview splits, with double-click reset.
+- Shared workspace logo and matching window, menu and taskbar icon.
+- Nested application menu with grouped commands, keyboard shortcuts and active
+  option check marks, plus an activity bar and status bar.
+- Developer and hire panel with profile, services, contact links and references.
+- In-app update prompt with **Update now**, **Remind me later** and
+  **Skip this version**, including native operating-system notifications.
+
+#### Execution
+
+- Instant evaluation with auto-run, plus manual execution using
+  `Ctrl+Enter` / `Cmd+Enter` or `Ctrl+R` / `Cmd+R`.
+- JavaScript, TypeScript, JSX and TSX transpilation with esbuild.
+- Top-level `await` and async output that continues streaming after the initial
+  evaluation completes.
+- Node.js runtime in a dedicated Electron utility process.
+- Browser runtime in a sandboxed web view with a live DOM and canvas preview.
+- Node.js + browser hybrid runtime with Node APIs, a DOM and a rendered DOM
+  snapshot preview.
+- Prettier formatting with configurable print width, quotes, semicolons,
+  trailing commas, bracket spacing and arrow parentheses.
+- Vim key bindings and configurable editor behaviour.
+- Runaway protection with a 20-second timeout, stop and clear controls.
+- REPL-style results with a line label for every top-level expression.
+- Resilient execution that keeps earlier output visible and continues running
+  independent top-level expressions after a runtime error.
+
+#### Editor and language tooling
+
+- Monaco editor with autocomplete, syntax diagnostics, type checking, bracket
+  colours and TypeScript tooling.
+- Package-aware autocomplete and type checking, including transitive type
+  references from installed npm packages.
+- Error Lens-style inline diagnostics, gutter markers and hover details that
+  update live while typing.
+- Twenty themes: JsSandbox Dark, Daylight, Dracula, Midnight, Graphite, Bespin,
+  Blackboard, ColorCode, Duotone Dark, Lesser Dark, Lucario, Material, Monokai,
+  Neo, Tomorrow Night Bright, Visual Studio, Ayu, One Dark, Shades of Purple
+  and SynthWave '84.
+- Editor settings for line wrap, Vim keys, bracket closing, ligatures, line
+  numbers, invisibles, active line, autocomplete, linting, hover information,
+  signatures, minimap and tab size.
+- Appearance settings for theme, font family, font size, single-tab tab bar,
+  activity bar, status bar and workspace layout.
+- Per-tab language and runtime selectors in the status bar.
+
+#### Packages and environment
+
+- In-app npm package manager for installing and removing packages in the current
+  workspace, with live npm output.
+- Optional install scripts, disabled by default.
+- Custom `.npmrc` support for registry, SSL and authentication settings.
+- Direct npm imports in snippets, bundled with esbuild.
+- Environment variables shared between Node.js and Browser snippets.
+- Bundled React runtime so JSX works in an empty workspace, while a workspace
+  React installation takes precedence.
+
+#### Console and diagnostics
+
+- `console.log`, `info`, `warn`, `error`, `debug` and `trace`, plus groups,
+  counters, timers, tables and object inspection.
+- Copy individual entries, clear output and see the final result inline.
+- Compile and runtime errors with source-mapped locations and editor markers.
+
+#### AI assistant
+
+- Bring-your-own-key support for more than 40 cloud, local and custom providers,
+  including OpenAI, Anthropic, Gemini, Mistral, Groq, OpenRouter, DeepSeek, xAI,
+  Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio and vLLM.
+- Connection testing before use.
+- Current code as context, snippet generation, and replace or append actions.
+- API keys stored per provider with Windows DPAPI protection or the operating
+  system's secure storage, used only in the main process.
+
+#### Updates and distribution
+
+- Automatic update checks on launch and every four hours while the app is open.
+- GitHub Releases support for the repository configured in `package.json`, with
+  `JSSANDBOX_UPDATE_REPO` and `JSSANDBOX_GITHUB_TOKEN` overrides.
+- Custom JSON update feeds through `JSSANDBOX_UPDATE_FEED` or the Advanced
+  settings panel.
+- Windows NSIS installer plus macOS DMG and Linux AppImage build targets.
+
+### Changed
+
+- The application version is now **2.0.0** across the app metadata, installer
+  naming, update feed examples and documentation.
+- Update checks select the newest non-prerelease release and the matching
+  platform asset.
+- Reminder and skip preferences are remembered per release version.
+- The About dialog reports the current app version together with Electron,
+  Node.js and Chromium versions.
+
+### Fixed
+
+- Runtime errors no longer discard output produced earlier in the same run.
+- Independent top-level expressions continue executing after another expression
+  throws.
+- Asynchronous console output and results keep streaming after the initial
+  evaluation finishes.
+- Inline diagnostics clear automatically once the underlying code is corrected.
+- Compile and runtime errors map back to the correct editor line.
+
+### Security
+
+- Renderer processes use `contextIsolation`, have no Node.js integration and
+  expose only a narrow IPC bridge.
+- Browser snippets run in a sandboxed iframe without Node.js access.
+- npm install scripts are opt-in.
+- AI credentials remain in the main process and are never sent back to the
+  renderer after saving.
+- Node.js snippets intentionally run with the full privileges of the local user;
+  JsSandbox is a development tool, not a security boundary for hostile code.
+
+### Upgrade notes
+
+- No manual migration is required. Existing tabs, snippets, themes, settings and
+  environment variables are preserved.
+- The Windows installer and update assets are named with the new version, for
+  example `JsSandbox-2.0.0-Setup.exe`.
+- Existing build artifacts in `release/` were produced for 0.6.0. Rebuild with
+  `npm run dist` to generate 2.0.0 installers and update metadata.
+- The **Browser & Node.js** preview is a rendered DOM snapshot, not an
+  interactive Chromium view. Use the Browser runtime for interaction, canvas and
+  WebGL.
+
+## [1.0.0] - 2025-01-18
+
+- Initial repository setup, MIT license and project documentation.
+
+[Unreleased]: https://github.com/malikrajat/JsSandbox/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v2.0.0
+[1.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v1.0.0
