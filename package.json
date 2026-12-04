@@ -1,0 +1,52 @@
+{
+  "name": "jssandbox",
+  "productName": "JsSandbox",
+  "version": "0.6.0",
+  "description": "A free, open-source desktop JavaScript playground with instant evaluation, TypeScript and npm support.",
+  "main": "./out/main/index.js",
+  "license": "MIT",
+  "author": "Rajat Malik <contact@rajatmalik.dev> (https://rajatmalik.dev/)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/malikrajat/JSandbox.git"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "make:icon": "node scripts/make-icon.mjs",
+    "pack:dir": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@types/prop-types": "^15.7.15",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "csstype": "^3.2.4",
+    "esbuild": "0.28.2",
+    "happy-dom": "^21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@monaco-editor/react": "4.7.0",
+    "@types/node": "24.10.1",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "monaco-editor": "0.57.0",
+    "monaco-vim": "^0.4.4",
+    "playwright-core": "^1.65.1",
+    "png-to-ico": "^3.0.2",
+    "prettier": "^3.10.1",
+    "sharp": "^0.35.5",
+    "vite": "8.3.8"
+  }
+}

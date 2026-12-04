@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; font-src * data:; connect-src *; worker-src blob:; base-uri 'none'; form-action 'none';"
+    />
+    <title>JsSandbox preview</title>
+    <style>
+      html,
+      body {
+        min-height: 100%;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background: #ffffff;
+        color: #111827;
+        font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      #root {
+        display: contents;
+      }
+
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      (function () {
+        'use strict'
+
+        var token = new URLSearchParams(window.location.search).get('token') || ''
+        var running = false
+        var groupDepth = 0
+        var counters = Object.create(null)
+        var timers = Object.create(null)
+        var MAX_OUTPUT = 20000
+
+        function send(message) {
+          message.__jssandbox = true
+          message.token = token
+          try {
+            window.parent.postMessage(message, '*')
+          } catch (_error) {
+            // The parent window has gone away.
+          }
+        }
+
+        function clip(text) {
+          if (typeof text !== 'string') text = String(text)
+          return text.length > MAX_OUTPUT
+            ? text.slice(0, MAX_OUTPUT) + '\n… (' + (text.length - MAX_OUTPUT) + ' more characters)'
+            : text
+        }
+
+        function quote(value) {
+          try {
+            return JSON.stringify(value)
+          } catch (_error) {
+            return '"' + String(value) + '"'
+          }
+        }
+
+        function describe(value, depth, seen, asResult) {
+          if (depth === undefined) depth = 0
+          if (seen === undefined) seen = new WeakSet()
+
+          if (value === null) return 'null'
+          if (value === undefined) return 'undefined'
+
+          var type = typeof value
+          if (type === 'string') return asResult ? quote(value) : value
+          if (type === 'number') return Object.is(value, -0) ? '-0' : String(value)
+          if (type === 'bigint') return String(value) + 'n'
+          if (type === 'boolean') return String(value)
+          if (type === 'symbol') return String(value)
+          if (type === 'function') return '[Function' + (value.name ? ': ' + value.name : '') + ']'
+
+          if (value instanceof Error) {
+            return value.stack ? String(value.stack) : value.name + ': ' + value.message
+          }
+          if (value instanceof Date) return value.toISOString()
+          if (value instanceof RegExp) return String(value)
+          if (value instanceof Promise) return 'Promise { <pending> }'
+
+          if (typeof Node !== 'undefined' && value instanceof Node) {
+            if (value.nodeType === 1) {
+              var element = value
+              var id = element.id ? '#' + element.id : ''
+              var classes =
+                element.classList && element.classList.length
+                  ? '.' + Array.prototype.slice.call(element.classList).join('.')
+                  : ''
+              return '<' + element.tagName.toLowerCase() + id + classes + '>'
+            }
+            return '[' + value.nodeName + ']'
+          }
+
+          if (seen.has(value)) return '[Circular]'
+          if (depth > 4) return Array.isArray(value) ? '[Array]' : '[Object]'
+          seen.add(value)
+
+          try {
+            if (Array.isArray(value)) {
+              var items = value.slice(0, 50).map(function (item) {
+                return describe(item, depth + 1, seen, true)
+              })
+              if (value.length > 50) items.push('… ' + (value.length - 50) + ' more')
+              return '[' + items.join(', ') + ']'
+            }
+
+            if (value instanceof Map) {
+              var mapItems = []
+              value.forEach(function (entryValue, entryKey) {
+                if (mapItems.length < 30) {
+                  mapItems.push(
+                    describe(entryKey, depth + 1, seen, true) +
+                      ' => ' +
+                      describe(entryValue, depth + 1, seen, true)
+                  )
+                }
+              })
+              return 'Map(' + value.size + ') {' + mapItems.join(', ') + '}'
+            }
+
+            if (value instanceof Set) {
+              var setItems = []
+              value.forEach(function (entry) {
+                if (setItems.length < 30) {
+                  setItems.push(describe(entry, depth + 1, seen, true))
+                }
+              })
+              return 'Set(' + value.size + ') {' + setItems.join(', ') + '}'
+            }
+
+            if (ArrayBuffer.isView(value)) {
+              var typed = Array.prototype.slice.call(value, 0, 24)
+              return (
+                value.constructor.name +
+                '(' +
+                value.length +
+                ') [' +
+                typed.join(', ') +
+                (value.length > 24 ? ', …' : '') +
+                ']'
+              )
+            }
+
+            var keys = Object.keys(value)
+            var parts = []
+            for (var index = 0; index < keys.length && index < 30; index += 1) {
+              var key = keys[index]
+              var entry
+              try {
+                entry = value[key]
+              } catch (_error) {
+                entry = '[Thrown]'
+              }
+              parts.push(key + ': ' + describe(entry, depth + 1, seen, true))
+            }
+            if (keys.length > 30) parts.push('… ' + (keys.length - 30) + ' more')
+            var constructorName =
+              value.constructor && value.constructor.name && value.constructor.name !== 'Object'
+                ? value.constructor.name + ' '
+                : ''
+            return constructorName + '{' + (parts.length ? ' ' + parts.join(', ') + ' ' : '') + '}'
+          } catch (_error) {
+            return String(value)
+          } finally {
+            seen.delete(value)
+          }
+        }
+
+        function formatArgs(args) {
+          var prefix = '  '.repeat(groupDepth)
+          return clip(
+            prefix +
+              args
+                .map(function (value) {
+                  return describe(value, 0, new WeakSet(), false)
+                })
+                .join(' ')
+          )
+        }
+
+        function log(level, args) {
+          send({ type: 'console', level: level, text: formatArgs(args) })
+        }
+
+        var nativeConsole = window.console || {}
+        var levels = ['log', 'info', 'warn', 'error', 'debug']
+        levels.forEach(function (level) {
+          window.console[level] = function () {
+            log(level, Array.prototype.slice.call(arguments))
+          }
+        })
+
+        window.console.trace = function () {
+          var stack = new Error('Trace').stack || ''
+          log('trace', Array.prototype.slice.call(arguments).concat(stack))
+        }
+        window.console.dir = function (value) {
+          log('log', [value])
+        }
+        window.console.table = function (value) {
+          log('log', [value])
+        }
+        window.console.assert = function (condition) {
+          if (!condition) {
+            log('error', ['Assertion failed:'].concat(Array.prototype.slice.call(arguments, 1)))
+          }
+        }
+        window.console.count = function (label) {
+          label = label || 'default'
+          counters[label] = (counters[label] || 0) + 1
+          log('log', [label + ': ' + counters[label]])
+        }
+        window.console.countReset = function (label) {
+          delete counters[label || 'default']
+        }
+        window.console.group = function () {
+          if (arguments.length) log('log', Array.prototype.slice.call(arguments))
+          groupDepth += 1
+        }
+        window.console.groupCollapsed = window.console.group
+        window.console.groupEnd = function () {
+          groupDepth = Math.max(0, groupDepth - 1)
+        }
+        window.console.time = function (label) {
+          timers[label || 'default'] = performance.now()
+        }
+        window.console.timeLog = function (label) {
+          label = label || 'default'
+          var started = timers[label]
+          log('log', [
+            label + ': ' + (started === undefined ? 0 : performance.now() - started).toFixed(3) + 'ms'
+          ])
+        }
+        window.console.timeEnd = function (label) {
+          label = label || 'default'
+          var started = timers[label]
+          var elapsed = started === undefined ? 0 : performance.now() - started
+          delete timers[label]
+          log('log', [label + ': ' + elapsed.toFixed(3) + 'ms'])
+        }
+        window.console.clear = function () {
+          send({ type: 'clear' })
+        }
+
+        function formatError(error) {
+          if (error && error.stack) return clip(String(error.stack))
+          if (error instanceof Error) return clip(error.name + ': ' + error.message)
+          return clip(describe(error, 0, new WeakSet(), true))
+        }
+
+        function locationFromStack(error) {
+          if (!error || !error.stack) return undefined
+          var match = String(error.stack).match(/snippet\.(?:tsx?|jsx?):(\d+):(\d+)/)
+          if (!match) return undefined
+          return { line: Number(match[1]), column: Number(match[2]), length: 1 }
+        }
+
+        window.addEventListener('error', function (event) {
+          send({
+            type: 'error',
+            title: 'Uncaught error',
+            text: formatError(event.error || event.message),
+            location: locationFromStack(event.error)
+          })
+        })
+
+        window.addEventListener('unhandledrejection', function (event) {
+          send({
+            type: 'error',
+            title: 'Unhandled rejection',
+            text: formatError(event.reason),
+            location: locationFromStack(event.reason)
+          })
+        })
+
+        function makeMemoryStorage() {
+          var data = Object.create(null)
+          return {
+            getItem: function (key) {
+              return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null
+            },
+            setItem: function (key, value) {
+              data[key] = String(value)
+            },
+            removeItem: function (key) {
+              delete data[key]
+            },
+            clear: function () {
+              data = Object.create(null)
+            },
+            key: function (index) {
+              return Object.keys(data)[index] || null
+            },
+            get length() {
+              return Object.keys(data).length
+            }
+          }
+        }
+
+        function installStorageFallback() {
+          try {
+            window.localStorage.setItem('__jssandbox_probe', '1')
+            window.localStorage.removeItem('__jssandbox_probe')
+          } catch (_error) {
+            try {
+              Object.defineProperty(window, 'localStorage', {
+                configurable: true,
+                value: makeMemoryStorage()
+              })
+            } catch (_ignored) {
+              // Leave the browser's storage behaviour alone.
+            }
+          }
+
+          try {
+            window.sessionStorage.setItem('__jssandbox_probe', '1')
+            window.sessionStorage.removeItem('__jssandbox_probe')
+          } catch (_error) {
+            try {
+              Object.defineProperty(window, 'sessionStorage', {
+                configurable: true,
+                value: makeMemoryStorage()
+              })
+            } catch (_ignored) {
+              // Leave the browser's storage behaviour alone.
+            }
+          }
+        }
+
+        function installEnv(env) {
+          var processShim = window.process || {}
+          processShim.env = Object.assign({}, env || {})
+          processShim.argv = []
+          processShim.platform = 'browser'
+          processShim.browser = true
+          processShim.versions = {}
+          processShim.cwd = function () {
+            return '/'
+          }
+          processShim.nextTick = function (callback) {
+            var args = Array.prototype.slice.call(arguments, 1)
+            queueMicrotask(function () {
+              callback.apply(null, args)
+            })
+          }
+          window.process = processShim
+          window.global = window
+          installStorageFallback()
+        }
+
+        window.addEventListener('message', async function (event) {
+          var data = event.data
+          if (!data || data.__jssandbox !== true || data.type !== 'run') return
+          if (data.token !== token || running) return
+
+          running = true
+          document.body.innerHTML = '<div id="root"></div>'
+          document.body.removeAttribute('style')
+          document.documentElement.removeAttribute('style')
+          installEnv(data.env)
+          var showUndefined = data.showUndefined === true
+          window.__JSSANDBOX_RESULT__ = function (line, value) {
+            if (value === undefined && !showUndefined) return
+            send({
+              type: 'result',
+              text: clip(describe(value, 0, new WeakSet(), true)),
+              line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
+            })
+          }
+          window.__JSSANDBOX_REPORT_ERROR__ = function (line, error) {
+            var location =
+              typeof line === 'number' && Number.isFinite(line)
+                ? { line: line, column: 1, length: 1 }
+                : locationFromStack(error)
+            var text =
+              error && error.name && error.message
+                ? error.name + ': ' + error.message
+                : formatError(error)
+            if (location && !(error && error.name && error.message)) {
+              text = text.replace(
+                /(snippet\.(?:tsx?|jsx?)):\d+:\d+/,
+                '$1:' + location.line + ':' + location.column
+              )
+            }
+            send({
+              type: 'error',
+              title: 'Runtime error',
+              text: text,
+              location: location
+            })
+          }
+          var started = performance.now()
+
+          try {
+            var blob = new Blob([String(data.code || '')], { type: 'text/javascript' })
+            var url = URL.createObjectURL(blob)
+            try {
+              await import(url)
+            } finally {
+              URL.revokeObjectURL(url)
+            }
+
+            send({ type: 'finished', durationMs: performance.now() - started })
+          } catch (error) {
+            send({
+              type: 'error',
+              title: 'Runtime error',
+              text: formatError(error),
+              location: locationFromStack(error)
+            })
+            send({ type: 'finished', durationMs: performance.now() - started })
+          } finally {
+            delete window.__JSSANDBOX_RESULT__
+            delete window.__JSSANDBOX_REPORT_ERROR__
+            running = false
+          }
+        })
+
+        send({ type: 'ready' })
+      })()
+    </script>
+  </body>
+</html>

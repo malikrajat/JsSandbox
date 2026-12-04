@@ -1,0 +1,1439 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent
+} from 'react'
+import type {
+  AppInfo,
+  Language,
+  Runtime,
+  UpdateCheckResult,
+  UpdateDownloadProgress
+} from '../../shared/types'
+import { AboutDialog, type AboutTab } from './components/AboutDialog'
+import { ActivityBar } from './components/ActivityBar'
+import { AssistantPanel } from './components/AssistantPanel'
+import { ConsolePane } from './components/ConsolePane'
+import { EditorPane } from './components/EditorPane'
+import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
+import { SnippetLibrary } from './components/SnippetLibrary'
+import { StatusBar } from './components/StatusBar'
+import { TabStrip } from './components/TabStrip'
+import { Toolbar } from './components/Toolbar'
+import { UpdatePrompt } from './components/UpdatePrompt'
+import { useAiConfig } from './hooks/useAiConfig'
+import { useEnvVars } from './hooks/useEnvVars'
+import { usePackageTypes } from './hooks/usePackageTypes'
+import { useRunner } from './hooks/useRunner'
+import { useSettings } from './hooks/useSettings'
+import { useSnippets } from './hooks/useSnippets'
+import { useTabs } from './hooks/useTabs'
+import { formatSnippet } from './lib/format'
+import {
+  PROJECT_DOCS_URL,
+  PROJECT_ISSUES_URL,
+  PROJECT_RELEASES_URL,
+  PROJECT_TWITTER_URL
+} from './lib/project'
+import { clamp, readString, writeString } from './lib/storage'
+import {
+  DEFAULT_SETTINGS,
+  LANGUAGE_LABELS,
+  getAiProvider,
+  isLightTheme,
+  type ThemeId,
+  type ThemeMode,
+  type WorkspaceLayout
+} from './types'
+import { GlobeIcon, TrashIcon } from './components/icons'
+
+const VALID_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+const HYBRID_PLACEHOLDER = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#0e1319;color:#8b98a9;font-family:system-ui,sans-serif}
+body{display:grid;place-items:center;font-size:13px}
+</style></head><body>Run DOM code to see a hybrid preview</body></html>`
+
+const AUTO_UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000
+
+type EditorMenuCommand =
+  | 'undo'
+  | 'redo'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'selectAll'
+  | 'find'
+  | 'replace'
+  | 'toggleLineComment'
+  | 'toggleBlockComment'
+
+const EDITOR_MENU_COMMANDS: Record<EditorMenuCommand, string> = {
+  undo: 'undo',
+  redo: 'redo',
+  cut: 'editor.action.clipboardCutAction',
+  copy: 'editor.action.clipboardCopyAction',
+  paste: 'editor.action.clipboardPasteAction',
+  selectAll: 'editor.action.selectAll',
+  find: 'actions.find',
+  replace: 'editor.action.startFindReplaceAction',
+  toggleLineComment: 'editor.action.commentLine',
+  toggleBlockComment: 'editor.action.blockComment'
+}
+
+const FILE_LANGUAGES: Record<string, Language> = {
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'jsx',
+  ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
+  tsx: 'tsx'
+}
+
+const LANGUAGE_EXTENSIONS: Record<Language, string> = {
+  javascript: 'js',
+  typescript: 'ts',
+  jsx: 'jsx',
+  tsx: 'tsx'
+}
+
+function languageFromPath(path: string): Language {
+  const match = path.toLowerCase().match(/\.([a-z0-9]+)$/)
+  return (match && FILE_LANGUAGES[match[1]]) || 'javascript'
+}
+
+function baseName(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? path
+}
+
+function suggestedFileName(name: string, language: Language): string {
+  const trimmed = name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').slice(0, 100)
+  const base = trimmed || 'Snippet'
+  return /\.[a-z0-9]{1,5}$/i.test(base)
+    ? base
+    : `${base}.${LANGUAGE_EXTENSIONS[language]}`
+}
+
+function loadSplit(): number {
+  const stored = Number(localStorage.getItem('jssandbox:split'))
+  if (!Number.isFinite(stored) || stored < 30 || stored > 80) return 61
+  return stored
+}
+
+function loadPreviewSplit(): number {
+  const stored = Number(localStorage.getItem('jssandbox:previewSplit'))
+  if (!Number.isFinite(stored) || stored < 22 || stored > 78) return 45
+  return stored
+}
+
+export default function App() {
+  const { settings, update: updateSettings } = useSettings()
+  const {
+    tabs,
+    activeId,
+    activeTab,
+    selectTab,
+    updateActive,
+    updateTab,
+    addTab,
+    closeTab,
+    reopenClosedTab,
+    canReopenTab,
+    renameTab,
+    openSnippet
+  } = useTabs({
+    defaultLanguage: settings.defaultLanguage,
+    defaultRuntime: settings.defaultRuntime
+  })
+  const { envVars, add: addEnv, update: updateEnv, remove: removeEnv } = useEnvVars()
+  const { snippets, save: saveSnippet, remove: deleteSnippet } = useSnippets()
+  const { config: aiConfig, update: updateAiConfig } = useAiConfig()
+
+  const [cwd, setCwd] = useState(() => readString('jssandbox:cwd', ''))
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [cursor, setCursor] = useState({ line: 1, column: 1 })
+  const [split, setSplit] = useState(loadSplit)
+  const [previewSplit, setPreviewSplit] = useState(loadPreviewSplit)
+  const [snippetsOpen, setSnippetsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [renameSignal, setRenameSignal] = useState(0)
+  const [hasAiKey, setHasAiKey] = useState(false)
+  const [packagesVersion, setPackagesVersion] = useState(0)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [aboutTab, setAboutTab] = useState<AboutTab>('jssandbox')
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
+  const [updateInstalling, setUpdateInstalling] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null)
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true
+  )
+
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const outputBodyRef = useRef<HTMLDivElement>(null)
+  const lastRunKey = useRef<string | null>(null)
+  const updateInfoRef = useRef<UpdateCheckResult | null>(null)
+  const updateCheckBusyRef = useRef(false)
+  const autoUpdateKeyRef = useRef('')
+  const toastTimerRef = useRef<number | null>(null)
+
+  const {
+    entries,
+    state,
+    durationMs,
+    marker,
+    previewToken,
+    hybridHtml,
+    run,
+    cancel,
+    clear
+  } = useRunner()
+
+  const packageTypes = usePackageTypes({
+    cwd,
+    code: activeTab.code,
+    language: activeTab.language,
+    refreshKey: packagesVersion
+  })
+
+  const isMac = appInfo?.platform === 'darwin'
+  const runtime = activeTab.runtime
+  const language = activeTab.language
+  const previewVisible =
+    (runtime === 'browser' || runtime === 'hybrid') && activeTab.preview
+  const aiProvider = getAiProvider(aiConfig.provider)
+  const resolvedThemeMode: 'light' | 'dark' =
+    settings.themeMode === 'system' ? (systemDark ? 'dark' : 'light') : settings.themeMode
+  const effectiveTheme: ThemeId =
+    resolvedThemeMode === 'light'
+      ? isLightTheme(settings.theme)
+        ? settings.theme
+        : 'jssandbox-light'
+      : isLightTheme(settings.theme)
+        ? 'jssandbox-dark'
+        : settings.theme
+  const aiReady = hasAiKey || !aiProvider.keyRequired
+
+  const envRecord = useMemo(() => {
+    const record: Record<string, string> = {}
+    for (const entry of envVars) {
+      if (entry.enabled && VALID_ENV_KEY.test(entry.key)) {
+        record[entry.key] = entry.value
+      }
+    }
+    return record
+  }, [envVars])
+
+  const envCount = Object.keys(envRecord).length
+  const envSignature = useMemo(
+    () => JSON.stringify(Object.keys(envRecord).sort().map((key) => [key, envRecord[key]])),
+    [envRecord]
+  )
+
+  const makeRunKey = useCallback(
+    (code: string) =>
+      [activeId, language, runtime, cwd, envSignature, code].join('\u0000'),
+    [activeId, language, runtime, cwd, envSignature]
+  )
+  const runKey = useMemo(() => makeRunKey(activeTab.code), [makeRunKey, activeTab.code])
+
+  useEffect(() => {
+    let cancelled = false
+    window.jssandbox
+      .getAppInfo()
+      .then((info) => {
+        if (cancelled) return
+        setAppInfo(info)
+        setCwd((current) => current || info.cwd)
+      })
+      .catch((error) => console.error('Could not load app information', error))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setHasAiKey(false)
+    window.jssandbox
+      .hasApiKey(aiConfig.provider)
+      .then((value) => {
+        if (!cancelled) setHasAiKey(value)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [aiConfig.provider])
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const listener = (event: MediaQueryListEvent) => setSystemDark(event.matches)
+    setSystemDark(media.matches)
+    media.addEventListener?.('change', listener)
+    return () => media.removeEventListener?.('change', listener)
+  }, [])
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = effectiveTheme
+  }, [effectiveTheme])
+
+  const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    setToast({ text, tone })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 5200)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  const runEditorCommand = useCallback((command: EditorMenuCommand) => {
+    const editor = window.__jssandboxMonaco?.editor.getEditors()[0]
+    if (!editor) return
+    editor.focus()
+    editor.trigger('jssandbox-menu', EDITOR_MENU_COMMANDS[command], null)
+  }, [])
+
+  const handleToggleMagicComment = useCallback(() => {
+    const monaco = window.__jssandboxMonaco
+    const editor = monaco?.editor.getEditors()[0]
+    const model = editor?.getModel()
+    if (!monaco || !editor || !model) return
+
+    editor.focus()
+    const handled = new Set<number>()
+    const edits = (editor.getSelections() ?? []).flatMap((selection) => {
+      const line = selection.positionLineNumber
+      if (handled.has(line)) return []
+      handled.add(line)
+      const content = model.getLineContent(line)
+      const marker = content.match(/\s*\/\/\?[ \t]*$/)
+      if (marker) {
+        const startColumn = content.length - marker[0].length + 1
+        return [
+          {
+            range: new monaco.Range(line, startColumn, line, content.length + 1),
+            text: ''
+          }
+        ]
+      }
+      const column = content.length + 1
+      return [
+        {
+          range: new monaco.Range(line, column, line, column),
+          text: content.trim() ? ' //?' : '//?'
+        }
+      ]
+    })
+
+    if (edits.length === 0) return
+    editor.pushUndoStop()
+    editor.executeEdits('jssandbox-magic-comment', edits)
+    editor.pushUndoStop()
+  }, [])
+
+  const openLink = useCallback(
+    async (url: string) => {
+      try {
+        await window.jssandbox.openExternal(url)
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error')
+      }
+    },
+    [showToast]
+  )
+
+  const handleOpenFile = useCallback(async () => {
+    try {
+      const file = await window.jssandbox.openFile()
+      if (!file) return
+      clear()
+      lastRunKey.current = null
+      addTab({
+        name: file.name,
+        code: file.content,
+        language: languageFromPath(file.path),
+        runtime: settings.defaultRuntime,
+        preview: settings.defaultRuntime !== 'node',
+        filePath: file.path
+      })
+      showToast(`Opened ${file.name}`)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [addTab, clear, settings.defaultRuntime, showToast])
+
+  const handleSaveFile = useCallback(
+    async (saveAs = false) => {
+      try {
+        const result = await window.jssandbox.saveFile({
+          path: saveAs ? undefined : activeTab.filePath,
+          suggestedName: activeTab.filePath
+            ? baseName(activeTab.filePath)
+            : suggestedFileName(activeTab.name, activeTab.language),
+          content: activeTab.code
+        })
+        if (!result) return
+        updateActive({ filePath: result.path, name: result.name })
+        showToast(`Saved ${result.name}`)
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error')
+      }
+    },
+    [activeTab, showToast, updateActive]
+  )
+
+  const nudgeFontSize = useCallback(
+    (delta: number) => {
+      updateSettings({ fontSize: clamp(settings.fontSize + delta, 10, 24) })
+    },
+    [settings.fontSize, updateSettings]
+  )
+
+  const copyDebugLog = useCallback(async () => {
+    const lines = [
+      `JsSandbox ${appInfo?.version ?? 'unknown'}`,
+      `Electron ${appInfo?.electron ?? '?'} · Node.js ${appInfo?.node ?? '?'} · Chromium ${appInfo?.chrome ?? '?'}`,
+      `Platform: ${appInfo?.platform ?? 'unknown'}`,
+      `Theme: ${settings.theme} (${settings.themeMode}, showing ${effectiveTheme}) · Layout: ${settings.layout}`,
+      `Working directory: ${cwd || '(not set)'}`,
+      `Active tab: ${activeTab.name} · ${activeTab.language} · ${activeTab.runtime}`,
+      `File: ${activeTab.filePath ?? '(unsaved)'}`,
+      `Editor font: ${settings.fontFamily} ${settings.fontSize}px`
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      showToast('Debug log copied to clipboard.')
+    } catch {
+      showToast('Could not copy the debug log.', 'error')
+    }
+  }, [
+    activeTab.filePath,
+    activeTab.language,
+    activeTab.name,
+    activeTab.runtime,
+    appInfo,
+    cwd,
+    effectiveTheme,
+    settings.fontFamily,
+    settings.fontSize,
+    settings.layout,
+    settings.theme,
+    settings.themeMode,
+    showToast
+  ])
+
+  const presentUpdate = useCallback((result: UpdateCheckResult) => {
+    setAboutOpen(false)
+    setSettingsOpen(false)
+    setSnippetsOpen(false)
+    setAssistantOpen(false)
+    setUpdateInfo(result)
+    updateInfoRef.current = result
+    setUpdateError(null)
+    setUpdateProgress(null)
+    setUpdateInstalling(false)
+    setUpdateOpen(true)
+  }, [])
+
+  const checkForUpdates = useCallback(
+    async (options?: { manual?: boolean }): Promise<UpdateCheckResult | null> => {
+      if (updateCheckBusyRef.current) return null
+      updateCheckBusyRef.current = true
+      try {
+        const result = await window.jssandbox.checkUpdates(settings.updateFeed.trim() || undefined)
+        setUpdateInfo(result)
+        updateInfoRef.current = result
+
+        if (result.newer && result.latestVersion) {
+          if (options?.manual) {
+            presentUpdate(result)
+            return result
+          }
+
+          const skipped = readString('jssandbox:updateSkippedVersion', '')
+          const remindAfter = Number(readString('jssandbox:updateRemindAfter', '0'))
+          if (skipped === result.latestVersion) return result
+          if (Number.isFinite(remindAfter) && remindAfter > Date.now()) return result
+
+          presentUpdate(result)
+          if (readString('jssandbox:updateNotifiedVersion', '') !== result.latestVersion) {
+            try {
+              const shown = await window.jssandbox.notifyUpdate({
+                version: result.latestVersion,
+                notes: result.notes,
+                url: result.url,
+                releaseUrl: result.releaseUrl
+              })
+              if (shown) {
+                writeString('jssandbox:updateNotifiedVersion', result.latestVersion)
+              }
+            } catch (error) {
+              console.error('Could not show the update notification', error)
+            }
+          }
+          return result
+        }
+
+        if (options?.manual) showToast(result.message)
+        return result
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (options?.manual) showToast(message, 'error')
+        return null
+      } finally {
+        updateCheckBusyRef.current = false
+      }
+    },
+    [presentUpdate, settings.updateFeed, showToast]
+  )
+
+  useEffect(() => {
+    if (!appInfo || !settings.autoUpdates) {
+      autoUpdateKeyRef.current = ''
+      return
+    }
+    const key = appInfo.version
+    if (autoUpdateKeyRef.current !== key) {
+      autoUpdateKeyRef.current = key
+      void checkForUpdates()
+    }
+    const timer = window.setInterval(() => {
+      void checkForUpdates()
+    }, AUTO_UPDATE_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [appInfo, settings.autoUpdates, checkForUpdates])
+
+  useEffect(() => {
+    return window.jssandbox.onUpdateDownloadProgress((progress) => {
+      setUpdateProgress(progress)
+    })
+  }, [])
+
+  useEffect(() => {
+    return window.jssandbox.onUpdateNotificationClick(() => {
+      const info = updateInfoRef.current
+      if (info?.newer && info.latestVersion) {
+        if (readString('jssandbox:updateSkippedVersion', '') === info.latestVersion) return
+        presentUpdate(info)
+      } else {
+        void checkForUpdates({ manual: true })
+      }
+    })
+  }, [checkForUpdates, presentUpdate])
+
+  const handleRemindLater = useCallback(() => {
+    const info = updateInfoRef.current
+    if (info?.latestVersion) {
+      writeString('jssandbox:updateRemindAfter', String(Date.now() + 24 * 60 * 60 * 1000))
+    }
+    setUpdateOpen(false)
+    setUpdateError(null)
+    setUpdateProgress(null)
+  }, [])
+
+  const handleSkipVersion = useCallback(() => {
+    const info = updateInfoRef.current
+    if (info?.latestVersion) {
+      writeString('jssandbox:updateSkippedVersion', info.latestVersion)
+    }
+    setUpdateOpen(false)
+    setUpdateError(null)
+    setUpdateProgress(null)
+  }, [])
+
+  const handleDownloadUpdate = useCallback(async () => {
+    const info = updateInfoRef.current
+    if (!info?.url) {
+      showToast('This update does not include a download URL.', 'error')
+      return
+    }
+    if (updateInstalling) return
+
+    if (!info.autoInstall) {
+      try {
+        await window.jssandbox.openExternal(info.url)
+        setUpdateOpen(false)
+        showToast(
+          `Opening the JsSandbox ${info.latestVersion ?? 'update'} download in your browser.`
+        )
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        setUpdateError(message)
+        showToast(message, 'error')
+      }
+      return
+    }
+
+    setUpdateInstalling(true)
+    setUpdateError(null)
+    setUpdateProgress({ received: 0, total: 0, percent: 0 })
+    try {
+      const result = await window.jssandbox.downloadUpdate({
+        version: info.latestVersion,
+        url: info.url
+      })
+      if (result.openedExternally) {
+        setUpdateOpen(false)
+        showToast(
+          `Opening the JsSandbox ${info.latestVersion ?? 'update'} download in your browser.`
+        )
+      } else if (result.launched) {
+        setUpdateOpen(false)
+        showToast('The installer is opening. JsSandbox will close so it can update.')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setUpdateError(message)
+      showToast(`Update download failed: ${message}`, 'error')
+    } finally {
+      setUpdateInstalling(false)
+      setUpdateProgress(null)
+    }
+  }, [showToast, updateInstalling])
+
+  const openAbout = useCallback((tab: AboutTab = 'jssandbox') => {
+    setAboutTab(tab)
+    setAboutOpen(true)
+  }, [])
+
+  const showUpdateFromSettings = useCallback(
+    (result: UpdateCheckResult) => {
+      presentUpdate(result)
+    },
+    [presentUpdate]
+  )
+
+  useEffect(() => {
+    if (cwd) writeString('jssandbox:cwd', cwd)
+  }, [cwd])
+
+  useEffect(() => {
+    writeString('jssandbox:split', String(Math.round(split)))
+  }, [split])
+
+  useEffect(() => {
+    writeString('jssandbox:previewSplit', String(Math.round(previewSplit)))
+  }, [previewSplit])
+
+  useEffect(() => {
+    clear()
+    lastRunKey.current = null
+    setCursor({ line: 1, column: 1 })
+  }, [activeId, clear])
+
+  const execute = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!cwd || !activeTab.code.trim()) return
+      if (!options?.force && lastRunKey.current === runKey) return
+
+      let codeToRun = activeTab.code
+      if (settings.autoFormat) {
+        try {
+          codeToRun = await formatSnippet(codeToRun, activeTab.language, settings)
+        } catch {
+          // Formatting is best-effort; run the original code.
+        }
+      }
+
+      lastRunKey.current = makeRunKey(codeToRun)
+      if (codeToRun !== activeTab.code) updateActive({ code: codeToRun })
+
+      try {
+        await run(
+          {
+            code: codeToRun,
+            language: activeTab.language,
+            cwd,
+            runtime: activeTab.runtime,
+            env: envRecord,
+            showUndefined: settings.showUndefined,
+            loopProtection: settings.loopProtection
+          },
+          {
+            clearOnRun: settings.clearOnRun,
+            autoLog: settings.autoLog,
+            loopProtection: settings.loopProtection,
+            showUndefined: settings.showUndefined
+          }
+        )
+      } catch (error) {
+        console.error('Could not run snippet', error)
+      }
+    },
+    [
+      activeTab.code,
+      activeTab.language,
+      activeTab.runtime,
+      cwd,
+      envRecord,
+      makeRunKey,
+      run,
+      runKey,
+      settings,
+      updateActive
+    ]
+  )
+
+  const executeRef = useRef(execute)
+  useEffect(() => {
+    executeRef.current = execute
+  }, [execute])
+
+  useEffect(() => {
+    if (!settings.autoRun || !cwd || !activeTab.code.trim()) return
+    if (lastRunKey.current === runKey) return
+
+    const timer = window.setTimeout(() => {
+      if (lastRunKey.current === runKey) return
+      void executeRef.current({ force: true })
+    }, 650)
+
+    return () => window.clearTimeout(timer)
+  }, [activeTab.code, cwd, runKey, settings.autoRun, settings.autoFormat])
+
+  const openSettings = useCallback((section: SettingsSection) => {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }, [])
+
+  const handleFormat = useCallback(async () => {
+    if (!activeTab.code.trim()) return
+    try {
+      const formatted = await formatSnippet(activeTab.code, activeTab.language, settings)
+      if (formatted !== activeTab.code) {
+        updateActive({ code: formatted })
+        lastRunKey.current = null
+      }
+    } catch (error) {
+      console.error('Could not format code', error)
+    }
+  }, [activeTab.code, activeTab.language, settings, updateActive])
+
+  const handleCloseTab = useCallback(
+    (id: string) => {
+      if (tabs.length <= 1) return
+      const tab = tabs.find((entry) => entry.id === id)
+      if (
+        settings.confirmClose &&
+        tab?.code.trim() &&
+        !window.confirm(`Close "${tab.name}"?`)
+      ) {
+        return
+      }
+      closeTab(id)
+    },
+    [tabs, settings.confirmClose, closeTab]
+  )
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      if (settingsOpen || snippetsOpen || aboutOpen || updateOpen) return
+
+      const modifier = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+      const target = event.target as HTMLElement | null
+      const inEditor = !!target?.closest('.monaco-editor')
+      const inAssistant = !!target?.closest('.assistant-drawer')
+      const consume = () => {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+
+      if (event.key === 'F11') {
+        consume()
+        void window.jssandbox.menuAction('toggleFullScreen')
+        return
+      }
+
+      if (!modifier) {
+        if (event.altKey && event.shiftKey && key === 'f') {
+          consume()
+          void handleFormat()
+          return
+        }
+        if (event.key === 'Escape' && assistantOpen) {
+          consume()
+          setAssistantOpen(false)
+        }
+        return
+      }
+
+      if (event.key === 'Enter' && !event.shiftKey && !inEditor && !inAssistant) {
+        consume()
+        void executeRef.current({ force: true })
+        return
+      }
+
+      if (event.shiftKey && key === 'r') {
+        consume()
+        void cancel()
+        return
+      }
+
+      if (!event.shiftKey && key === 'r') {
+        consume()
+        void executeRef.current({ force: true })
+        return
+      }
+
+      if (event.shiftKey && key === 't') {
+        consume()
+        reopenClosedTab()
+        return
+      }
+
+      if (!event.shiftKey && key === 't' && !inAssistant) {
+        consume()
+        addTab()
+        return
+      }
+
+      if (event.shiftKey && key === 's') {
+        consume()
+        void handleSaveFile(true)
+        return
+      }
+
+      if (!event.shiftKey && key === 's') {
+        consume()
+        void handleSaveFile(false)
+        return
+      }
+
+      if (!event.shiftKey && key === 'o') {
+        consume()
+        void handleOpenFile()
+        return
+      }
+
+      if (!event.shiftKey && key === 'w') {
+        consume()
+        handleCloseTab(activeId)
+        return
+      }
+
+      if (!event.shiftKey && key === 'b') {
+        consume()
+        setSnippetsOpen(true)
+        return
+      }
+
+      if (!event.shiftKey && key === 'i') {
+        consume()
+        openSettings('packages')
+        return
+      }
+
+      if (!event.shiftKey && key === 'm') {
+        consume()
+        void window.jssandbox.menuAction('minimize')
+        return
+      }
+
+      if (event.key === ',') {
+        consume()
+        openSettings('general')
+        return
+      }
+
+      if (!event.shiftKey && event.key === '0') {
+        consume()
+        updateSettings({ fontSize: DEFAULT_SETTINGS.fontSize })
+        return
+      }
+
+      if (!event.shiftKey && (event.key === '=' || event.key === '+')) {
+        consume()
+        nudgeFontSize(1)
+        return
+      }
+
+      if (!event.shiftKey && event.key === '-') {
+        consume()
+        nudgeFontSize(-1)
+        return
+      }
+
+      if (event.shiftKey && key === 'k') {
+        consume()
+        clear()
+        return
+      }
+
+      if (event.altKey && event.code === 'Slash') {
+        consume()
+        if (event.shiftKey) handleToggleMagicComment()
+        else runEditorCommand('toggleBlockComment')
+        return
+      }
+
+      if (event.altKey && key === 'f') {
+        consume()
+        runEditorCommand('replace')
+      }
+    }
+
+    window.addEventListener('keydown', listener, true)
+    return () => window.removeEventListener('keydown', listener, true)
+  }, [
+    activeId,
+    addTab,
+    aboutOpen,
+    assistantOpen,
+    cancel,
+    clear,
+    handleCloseTab,
+    handleFormat,
+    handleOpenFile,
+    handleSaveFile,
+    handleToggleMagicComment,
+    nudgeFontSize,
+    openSettings,
+    reopenClosedTab,
+    runEditorCommand,
+    settingsOpen,
+    snippetsOpen,
+    updateOpen,
+    updateSettings
+  ])
+
+  const handlePickDirectory = useCallback(async () => {
+    try {
+      const directory = await window.jssandbox.pickDirectory()
+      if (directory) {
+        clear()
+        lastRunKey.current = null
+        setCwd(directory)
+      }
+    } catch (error) {
+      console.error('Could not choose a directory', error)
+    }
+  }, [clear])
+
+  const handleCursor = useCallback((position: { line: number; column: number }) => {
+    setCursor(position)
+  }, [])
+
+  const handleLanguageChange = (nextLanguage: Language) => {
+    if (nextLanguage === activeTab.language) return
+    clear()
+    lastRunKey.current = null
+    updateActive({ language: nextLanguage })
+  }
+
+  const handleRuntimeChange = (nextRuntime: Runtime) => {
+    if (nextRuntime === activeTab.runtime) return
+    clear()
+    lastRunKey.current = null
+    updateActive({
+      runtime: nextRuntime,
+      preview: nextRuntime !== 'node'
+    })
+  }
+
+  const handleEditorSplitterPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const workspace = workspaceRef.current
+    if (!workspace) return
+
+    const vertical = settings.layout === 'vertical'
+    const bounds = workspace.getBoundingClientRect()
+    const onMove = (moveEvent: PointerEvent) => {
+      const ratio = vertical
+        ? (moveEvent.clientY - bounds.top) / bounds.height
+        : (moveEvent.clientX - bounds.left) / bounds.width
+      setSplit(clamp(ratio * 100, 34, 76))
+    }
+    const onUp = () => {
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.body.classList.remove('resizing', 'resizing-row')
+    }
+    document.body.classList.add(vertical ? 'resizing-row' : 'resizing')
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
+  }
+
+  const handlePreviewSplitterPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const body = outputBodyRef.current
+    if (!body) return
+
+    const bounds = body.getBoundingClientRect()
+    const onMove = (moveEvent: PointerEvent) => {
+      setPreviewSplit(clamp(((bounds.bottom - moveEvent.clientY) / bounds.height) * 100, 22, 78))
+    }
+    const onUp = () => {
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.body.classList.remove('resizing-row')
+    }
+    document.body.classList.add('resizing-row')
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
+  }
+
+  const readEditorDiagnostics = useCallback(() => {
+    const lines: string[] = []
+    const monaco = window.__jssandboxMonaco
+    const model = monaco?.editor.getEditors()[0]?.getModel()
+
+    if (monaco && model) {
+      const markers = monaco.editor
+        .getModelMarkers({ resource: model.uri })
+        .filter(
+          (entry) =>
+            entry.severity === monaco.MarkerSeverity.Error ||
+            entry.severity === monaco.MarkerSeverity.Warning
+        )
+        .slice(0, 30)
+
+      for (const entry of markers) {
+        let code = ''
+        if (typeof entry.code === 'string') code = entry.code
+        else if (entry.code && typeof entry.code === 'object' && 'value' in entry.code) {
+          code = String(entry.code.value)
+        }
+        const severity =
+          entry.severity === monaco.MarkerSeverity.Error ? 'error' : 'warning'
+        lines.push(
+          `${entry.startLineNumber}:${entry.startColumn} ${severity}${code ? ` ${code}` : ''}: ${entry.message}`
+        )
+      }
+    }
+
+    for (const entry of entries
+      .filter((item) => item.kind === 'error' || item.kind === 'warn')
+      .slice(-8)) {
+      lines.push(
+        `${entry.kind === 'error' ? 'console error' : 'console warning'}: ${
+          entry.title ? `${entry.title}: ` : ''
+        }${entry.text}`
+      )
+    }
+
+    if (marker) {
+      lines.push(
+        `runtime error at line ${marker.line}, column ${marker.column}: ${marker.message}`
+      )
+    }
+
+    return lines.join('\n')
+  }, [entries, marker])
+
+  const handleInsertAiCode = (
+    code: string,
+    mode: 'replace' | 'append',
+    tabId?: string
+  ) => {
+    const target = tabs.find((entry) => entry.id === tabId) ?? activeTab
+    const next =
+      mode === 'replace'
+        ? code
+        : target.code.trim()
+          ? `${target.code.replace(/\s+$/, '')}\n\n${code}\n`
+          : `${code}\n`
+    updateTab(target.id, { code: next })
+    showToast(
+      mode === 'replace'
+        ? `AI updated ${target.name}.`
+        : `AI code appended to ${target.name}.`
+    )
+  }
+
+  const menuProps = {
+    isMac: !!isMac,
+    currentTheme: settings.theme,
+    themeMode: settings.themeMode,
+    layout: settings.layout,
+    activityBarVisible: settings.showActivityBar,
+    statusBarVisible: settings.showStatusBar,
+    canReopenTab,
+    actions: {
+      newTab: () => addTab(),
+      reopenClosedTab,
+      openFile: () => void handleOpenFile(),
+      saveFile: () => void handleSaveFile(false),
+      saveFileAs: () => void handleSaveFile(true),
+      openSettings: () => openSettings('general'),
+      closeTab: () => handleCloseTab(activeId),
+      exit: () => void window.jssandbox.menuAction('quit'),
+
+      undo: () => runEditorCommand('undo'),
+      redo: () => runEditorCommand('redo'),
+      cut: () => runEditorCommand('cut'),
+      copy: () => runEditorCommand('copy'),
+      paste: () => runEditorCommand('paste'),
+      selectAll: () => runEditorCommand('selectAll'),
+      clear,
+      find: () => runEditorCommand('find'),
+      replace: () => runEditorCommand('replace'),
+      toggleLineComment: () => runEditorCommand('toggleLineComment'),
+      toggleBlockComment: () => runEditorCommand('toggleBlockComment'),
+      toggleMagicComment: handleToggleMagicComment,
+
+      run: () => void execute({ force: true }),
+      stop: () => void cancel(),
+      pickDirectory: () => void handlePickDirectory(),
+      format: () => void handleFormat(),
+      createSnippet: () => setSnippetsOpen(true),
+
+      openPackages: () => openSettings('packages'),
+      openEnvironment: () => openSettings('environment'),
+      openSnippets: () => setSnippetsOpen(true),
+
+      actualSize: () => updateSettings({ fontSize: DEFAULT_SETTINGS.fontSize }),
+      increaseFontSize: () => nudgeFontSize(1),
+      decreaseFontSize: () => nudgeFontSize(-1),
+      toggleFullScreen: () => void window.jssandbox.menuAction('toggleFullScreen'),
+      toggleActivityBar: () =>
+        updateSettings({ showActivityBar: !settings.showActivityBar }),
+      toggleStatusBar: () => updateSettings({ showStatusBar: !settings.showStatusBar }),
+      setLayout: (layout: WorkspaceLayout) => updateSettings({ layout }),
+
+      setTheme: (theme: ThemeId) =>
+        updateSettings({
+          theme,
+          themeMode: isLightTheme(theme) ? 'light' : 'dark'
+        }),
+      setThemeMode: (mode: ThemeMode) => {
+        if (mode === 'light') {
+          updateSettings({
+            themeMode: mode,
+            theme: isLightTheme(settings.theme) ? settings.theme : 'jssandbox-light'
+          })
+        } else if (mode === 'dark') {
+          updateSettings({
+            themeMode: mode,
+            theme: isLightTheme(settings.theme) ? 'jssandbox-dark' : settings.theme
+          })
+        } else {
+          updateSettings({ themeMode: mode })
+        }
+      },
+
+      editTabTitle: () => setRenameSignal((value) => value + 1),
+      minimize: () => void window.jssandbox.menuAction('minimize'),
+      bringToFront: () => void window.jssandbox.menuAction('bringToFront'),
+
+      whatsNew: () => void openLink(PROJECT_RELEASES_URL),
+      documentation: () => void openLink(PROJECT_DOCS_URL),
+      reportIssue: () => void openLink(PROJECT_ISSUES_URL),
+      openTwitter: () => void openLink(PROJECT_TWITTER_URL),
+      copyDebugLog: () => void copyDebugLog(),
+      checkForUpdates: () => void checkForUpdates({ manual: true }),
+      about: () => openAbout('jssandbox')
+    }
+  }
+
+  const showTabStrip = tabs.length > 1 || settings.showTabBarSingle
+
+  return (
+    <div className={`app ${settings.showStatusBar ? '' : 'no-statusbar'}`}>
+      <Toolbar
+        autoRun={settings.autoRun}
+        cwd={cwd}
+        isMac={isMac}
+        running={state === 'running'}
+        assistantOpen={assistantOpen}
+        menu={menuProps}
+        onAutoRunChange={(autoRun) => updateSettings({ autoRun })}
+        onPickDirectory={() => void handlePickDirectory()}
+        onRun={() => void execute({ force: true })}
+        onStop={() => void cancel()}
+        onToggleAssistant={() => setAssistantOpen((open) => !open)}
+        onNewTab={() => addTab()}
+      />
+
+      <div className="workspace-shell">
+        {settings.showActivityBar && (
+          <ActivityBar
+            onNewTab={() => addTab()}
+            onSnippets={() => setSnippetsOpen(true)}
+            onPackages={() => openSettings('packages')}
+            onSettings={() => openSettings('general')}
+            onAbout={() => openAbout('jssandbox')}
+          />
+        )}
+
+        <main
+          className={`workspace ${settings.layout === 'vertical' ? 'is-vertical' : ''}`}
+          ref={workspaceRef}
+        >
+          <section className="editor-panel" style={{ flexBasis: `${split}%` }}>
+            {showTabStrip && (
+              <TabStrip
+                tabs={tabs}
+                activeId={activeId}
+                languageLabel={LANGUAGE_LABELS[language]}
+                runtime={runtime}
+                renameSignal={renameSignal}
+                onSelect={selectTab}
+                onAdd={() => addTab()}
+                onClose={handleCloseTab}
+                onRename={renameTab}
+              />
+            )}
+            <EditorPane
+              tabId={activeTab.id}
+              code={activeTab.code}
+              language={language}
+              theme={effectiveTheme}
+              settings={settings}
+              marker={marker}
+              onChange={(code) => updateActive({ code })}
+              onRun={() => void execute({ force: true })}
+              onCursor={handleCursor}
+            />
+          </section>
+
+          <div
+            className="splitter"
+            role="separator"
+            aria-orientation={settings.layout === 'vertical' ? 'horizontal' : 'vertical'}
+            aria-label="Resize editor and output"
+            onPointerDown={handleEditorSplitterPointerDown}
+            onDoubleClick={() => setSplit(61)}
+          >
+            <span />
+          </div>
+
+          <section className="console-panel">
+            <div className="panel-head">
+              <span className="panel-title">Console</span>
+              <div className="panel-head-actions">
+                <span className="console-count">
+                  {entries.length === 0
+                    ? 'output'
+                    : `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`}
+                </span>
+                <button
+                  type="button"
+                  className={`preview-toggle ${previewVisible ? 'is-on' : ''}`}
+                  onClick={() => updateActive({ preview: !activeTab.preview })}
+                  disabled={runtime === 'node'}
+                  title={
+                    runtime === 'node'
+                      ? 'Switch the runtime to Browser or Browser & Node.js to use the preview'
+                      : previewVisible
+                        ? 'Hide preview'
+                        : 'Show preview'
+                  }
+                >
+                  <GlobeIcon />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={clear}
+                  title="Clear output and stop the current run"
+                  aria-label="Clear output"
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+            </div>
+
+            <div className="output-body" ref={outputBodyRef}>
+              <ConsolePane
+                entries={entries}
+                isMac={isMac}
+                running={state === 'running'}
+                runtime={runtime}
+              />
+
+              {runtime === 'browser' && (
+                <>
+                  {previewVisible && (
+                    <div
+                      className="h-splitter"
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label="Resize console and preview"
+                      onPointerDown={handlePreviewSplitterPointerDown}
+                      onDoubleClick={() => setPreviewSplit(45)}
+                    >
+                      <span />
+                    </div>
+                  )}
+                  <div
+                    className={`preview-pane ${previewVisible ? '' : 'is-hidden'}`}
+                    style={previewVisible ? { flexBasis: `${previewSplit}%` } : undefined}
+                  >
+                    <div className="preview-head">
+                      <span className="preview-title">
+                        <GlobeIcon />
+                        Web view
+                      </span>
+                      <span className="preview-subtitle">Sandboxed browser</span>
+                      {previewVisible && (
+                        <button
+                          type="button"
+                          className="ghost-button tiny"
+                          onClick={() => updateActive({ preview: false })}
+                        >
+                          Hide
+                        </button>
+                      )}
+                    </div>
+                    <iframe
+                      className="preview-frame"
+                      title="Browser preview"
+                      src={`./webview.html?token=${previewToken}`}
+                      sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                </>
+              )}
+
+              {runtime === 'hybrid' && previewVisible && (
+                <>
+                  <div
+                    className="h-splitter"
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label="Resize console and hybrid preview"
+                    onPointerDown={handlePreviewSplitterPointerDown}
+                    onDoubleClick={() => setPreviewSplit(45)}
+                  >
+                    <span />
+                  </div>
+                  <div
+                    className="preview-pane"
+                    style={{ flexBasis: `${previewSplit}%` }}
+                  >
+                    <div className="preview-head">
+                      <span className="preview-title">
+                        <GlobeIcon />
+                        Hybrid preview
+                      </span>
+                      <span className="preview-subtitle">Live DOM snapshot</span>
+                      <button
+                        type="button"
+                        className="ghost-button tiny"
+                        onClick={() => updateActive({ preview: false })}
+                      >
+                        Hide
+                      </button>
+                    </div>
+                    <iframe
+                      className="preview-frame"
+                      title="Hybrid DOM preview"
+                      srcDoc={hybridHtml || HYBRID_PLACEHOLDER}
+                      sandbox=""
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        </main>
+      </div>
+
+      {settings.showStatusBar && (
+        <StatusBar
+          appInfo={appInfo}
+          cwd={cwd}
+          cursor={cursor}
+          durationMs={durationMs}
+          state={state}
+          runtime={runtime}
+          language={language}
+          envCount={envCount}
+          typePackages={packageTypes.packages}
+          typeMissing={packageTypes.missing}
+          typeTruncated={packageTypes.truncated}
+          onRuntimeChange={handleRuntimeChange}
+          onLanguageChange={handleLanguageChange}
+          onPickDirectory={() => void handlePickDirectory()}
+          onShowTypes={() => openSettings('packages')}
+        />
+      )}
+
+      <SnippetLibrary
+        open={snippetsOpen}
+        activeTab={activeTab}
+        snippets={snippets}
+        onClose={() => setSnippetsOpen(false)}
+        onSave={saveSnippet}
+        onOpenSnippet={openSnippet}
+        onDeleteSnippet={deleteSnippet}
+      />
+
+      <SettingsDialog
+        open={settingsOpen}
+        initialSection={settingsSection}
+        settings={settings}
+        envVars={envVars}
+        aiConfig={aiConfig}
+        hasAiKey={hasAiKey}
+        cwd={cwd}
+        missingTypes={packageTypes.missing}
+        onClose={() => setSettingsOpen(false)}
+        onSettingsChange={updateSettings}
+        onAddEnv={addEnv}
+        onUpdateEnv={updateEnv}
+        onRemoveEnv={removeEnv}
+        onAiConfigChange={updateAiConfig}
+        onAiKeyStatusChange={setHasAiKey}
+        onPackagesChanged={() => setPackagesVersion((version) => version + 1)}
+        onShowUpdate={showUpdateFromSettings}
+      />
+
+      <AssistantPanel
+        open={assistantOpen}
+        tab={activeTab}
+        config={aiConfig}
+        hasKey={aiReady}
+        onClose={() => setAssistantOpen(false)}
+        onOpenSettings={() => openSettings('ai')}
+        onInsert={handleInsertAiCode}
+        getDiagnostics={readEditorDiagnostics}
+      />
+
+      <AboutDialog
+        open={aboutOpen}
+        initialTab={aboutTab}
+        appInfo={appInfo}
+        onClose={() => setAboutOpen(false)}
+      />
+
+      <UpdatePrompt
+        open={updateOpen}
+        update={updateInfo}
+        installing={updateInstalling}
+        progress={updateProgress}
+        error={updateError}
+        onRemind={handleRemindLater}
+        onSkip={handleSkipVersion}
+        onUpdate={handleDownloadUpdate}
+      />
+
+      {toast && (
+        <div className={`app-toast ${toast.tone === 'error' ? 'is-error' : ''}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  )
+}

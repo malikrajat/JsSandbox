@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LogLevel, RunLocation, RunRequest } from '../../../shared/types'
+import { newId } from '../lib/storage'
+
+export type RunnerState = 'idle' | 'running' | 'success' | 'error'
+
+export interface ConsoleEntry {
+  id: number
+  kind: LogLevel | 'result'
+  text: string
+  title?: string
+  line?: number
+  timestamp: number
+}
+
+export interface RunMarker extends RunLocation {
+  message: string
+}
+
+interface BrowserPending {
+  token: string
+  code: string
+  env: Record<string, string>
+  showUndefined: boolean
+}
+
+interface RunOptions {
+  clearOnRun?: boolean
+  autoLog?: boolean
+  loopProtection?: boolean
+  showUndefined?: boolean
+}
+
+const BROWSER_TIMEOUT_MS = 20_000
+
+export function useRunner() {
+  const [entries, setEntries] = useState<ConsoleEntry[]>([])
+  const [state, setState] = useState<RunnerState>('idle')
+  const [durationMs, setDurationMs] = useState<number | null>(null)
+  const [marker, setMarker] = useState<RunMarker | null>(null)
+  const [previewToken, setPreviewToken] = useState(() => newId())
+  const [hybridHtml, setHybridHtml] = useState('')
+
+  const runIdRef = useRef<string | null>(null)
+  const counterRef = useRef(0)
+  const clearOnRunRef = useRef(true)
+  const autoLogRef = useRef(true)
+
+  const browserSeqRef = useRef(0)
+  const browserTokenRef = useRef(previewToken)
+  const browserStartedAtRef = useRef(0)
+  const browserTimeoutRef = useRef<number | null>(null)
+  const browserPendingRef = useRef<BrowserPending | null>(null)
+
+  const append = useCallback(
+    (kind: ConsoleEntry['kind'], text: string, title?: string, line?: number) => {
+      counterRef.current += 1
+      setEntries((previous) => [
+        ...previous,
+        {
+          id: counterRef.current,
+          kind,
+          text,
+          title,
+          line,
+          timestamp: Date.now()
+        }
+      ])
+    },
+    []
+  )
+
+  const clearBrowserTimeout = useCallback(() => {
+    if (browserTimeoutRef.current !== null) {
+      window.clearTimeout(browserTimeoutRef.current)
+      browserTimeoutRef.current = null
+    }
+  }, [])
+
+  const reloadPreview = useCallback(() => {
+    const token = newId()
+    browserTokenRef.current = token
+    browserPendingRef.current = null
+    setPreviewToken(token)
+  }, [])
+
+  const stopBrowser = useCallback(
+    (reload: boolean) => {
+      browserSeqRef.current += 1
+      clearBrowserTimeout()
+      browserPendingRef.current = null
+      runIdRef.current = null
+      if (reload) reloadPreview()
+    },
+    [clearBrowserTimeout, reloadPreview]
+  )
+
+  useEffect(() => {
+    const unsubscribe = window.jssandbox.onRunEvent((event) => {
+      if (event.kind === 'started') {
+        runIdRef.current = event.runId
+        if (clearOnRunRef.current) setEntries([])
+        setState('running')
+        setDurationMs(null)
+        setMarker(null)
+        setHybridHtml('')
+        return
+      }
+
+      if (event.runId !== runIdRef.current) return
+
+      switch (event.kind) {
+        case 'console':
+          append(event.level, event.text)
+          break
+        case 'clear':
+          setEntries([])
+          break
+        case 'result':
+          if (autoLogRef.current) append('result', event.text, undefined, event.line)
+          setDurationMs(event.durationMs)
+          break
+        case 'dom':
+          setHybridHtml(event.html)
+          break
+        case 'error':
+          append('error', event.text, event.title, event.location?.line)
+          setState('error')
+          setDurationMs(event.durationMs ?? null)
+          setMarker(event.location ? { ...event.location, message: event.title } : null)
+          break
+        case 'done':
+          setState((previous) => (previous === 'error' ? 'error' : 'success'))
+          setDurationMs(event.durationMs)
+          break
+        case 'exit':
+          if (event.code !== 0) {
+            append(
+              'error',
+              `The runner exited with code ${event.code ?? 'unknown'}.`,
+              'Runner stopped'
+            )
+            setState('error')
+          }
+          break
+      }
+    })
+
+    return unsubscribe
+  }, [append])
+
+  useEffect(() => {
+    const listener = (event: MessageEvent) => {
+      const data = event.data as
+        | {
+            __jssandbox?: boolean
+            type?: string
+            token?: string
+            level?: LogLevel
+            text?: string
+            title?: string
+            durationMs?: number
+            line?: number
+            location?: RunLocation
+          }
+        | null
+
+      if (!data || data.__jssandbox !== true || typeof data.token !== 'string') return
+
+      if (data.type === 'ready') {
+        const pending = browserPendingRef.current
+        if (!pending || pending.token !== data.token) return
+        const source = event.source as Window | null
+        if (!source) return
+        browserPendingRef.current = null
+        source.postMessage(
+          {
+            __jssandbox: true,
+            type: 'run',
+            token: pending.token,
+            code: pending.code,
+            env: pending.env,
+            showUndefined: pending.showUndefined
+          },
+          '*'
+        )
+        return
+      }
+
+      if (data.token !== browserTokenRef.current) return
+
+      switch (data.type) {
+        case 'console': {
+          const level = data.level
+          if (
+            level === 'log' ||
+            level === 'info' ||
+            level === 'warn' ||
+            level === 'error' ||
+            level === 'debug' ||
+            level === 'trace'
+          ) {
+            append(level, String(data.text ?? ''))
+          }
+          break
+        }
+        case 'clear':
+          setEntries([])
+          break
+        case 'result':
+          if (autoLogRef.current) {
+            append(
+              'result',
+              String(data.text ?? ''),
+              undefined,
+              typeof data.line === 'number' ? data.line : undefined
+            )
+          }
+          break
+        case 'error':
+          append(
+            'error',
+            String(data.text ?? ''),
+            String(data.title ?? 'Runtime error'),
+            data.location?.line
+          )
+          setState('error')
+          setMarker(
+            data.location
+              ? {
+                  line: Number(data.location.line) || 1,
+                  column: Number(data.location.column) || 1,
+                  length: Number(data.location.length) || 1,
+                  message: String(data.title ?? 'Runtime error')
+                }
+              : null
+          )
+          break
+        case 'finished': {
+          clearBrowserTimeout()
+          const elapsed = Math.max(
+            0,
+            Math.round(performance.now() - browserStartedAtRef.current)
+          )
+          setDurationMs(elapsed)
+          setState((previous) => (previous === 'error' ? 'error' : 'success'))
+          break
+        }
+      }
+    }
+
+    window.addEventListener('message', listener)
+    return () => window.removeEventListener('message', listener)
+  }, [append, clearBrowserTimeout])
+
+  useEffect(() => {
+    return () => {
+      if (browserTimeoutRef.current !== null) {
+        window.clearTimeout(browserTimeoutRef.current)
+      }
+      void window.jssandbox.cancel()
+    }
+  }, [])
+
+  const runBrowser = useCallback(
+    async (request: RunRequest, options?: RunOptions) => {
+      stopBrowser(false)
+      browserSeqRef.current += 1
+      const seq = browserSeqRef.current
+      browserStartedAtRef.current = performance.now()
+
+      if (options?.loopProtection === false) {
+        clearBrowserTimeout()
+      }
+      if (options?.clearOnRun !== false) setEntries([])
+      setState('running')
+      setDurationMs(null)
+      setMarker(null)
+      setHybridHtml('')
+
+      let compiled
+      try {
+        compiled = await window.jssandbox.compile({
+          code: request.code,
+          language: request.language,
+          cwd: request.cwd,
+          runtime: 'browser'
+        })
+      } catch (reason) {
+        if (seq !== browserSeqRef.current) return
+        append(
+          'error',
+          reason instanceof Error ? reason.message : String(reason),
+          'Compile error'
+        )
+        setState('error')
+        setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
+        return
+      }
+
+      if (seq !== browserSeqRef.current) return
+
+      if (!compiled.ok || !compiled.code) {
+        append(
+          'error',
+          compiled.error?.text ?? 'The browser bundle could not be compiled.',
+          compiled.error?.title ?? 'Compile error'
+        )
+        setMarker(
+          compiled.error?.location
+            ? { ...compiled.error.location, message: compiled.error.title }
+            : null
+        )
+        setState('error')
+        setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
+        return
+      }
+
+      const token = newId()
+      browserTokenRef.current = token
+      browserPendingRef.current = {
+        token,
+        code: compiled.code,
+        env: request.env ?? {},
+        showUndefined: options?.showUndefined === true
+      }
+      setPreviewToken(token)
+
+      if (options?.loopProtection === false) {
+        clearBrowserTimeout()
+        return
+      }
+
+      browserTimeoutRef.current = window.setTimeout(() => {
+        if (seq !== browserSeqRef.current) return
+        append(
+          'error',
+          `The browser snippet was still running after ${
+            BROWSER_TIMEOUT_MS / 1000
+          } seconds and was replaced.\n\nThis usually means an infinite loop or an unresolved promise.`,
+          'Execution timed out'
+        )
+        setState('error')
+        setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
+        browserPendingRef.current = null
+        browserSeqRef.current += 1
+        reloadPreview()
+      }, BROWSER_TIMEOUT_MS)
+    },
+    [append, reloadPreview, stopBrowser]
+  )
+
+  const run = useCallback(
+    async (request: RunRequest, options?: RunOptions) => {
+      if (!request.code.trim()) return
+      clearOnRunRef.current = options?.clearOnRun !== false
+      autoLogRef.current = options?.autoLog !== false
+
+      if (request.runtime === 'browser') {
+        await runBrowser(request, options)
+        return
+      }
+
+      stopBrowser(false)
+      runIdRef.current = null
+      setHybridHtml('')
+      await window.jssandbox.run(request)
+    },
+    [runBrowser, stopBrowser]
+  )
+
+  const cancel = useCallback(async () => {
+    stopBrowser(true)
+    runIdRef.current = null
+    await window.jssandbox.cancel()
+    setState('idle')
+  }, [stopBrowser])
+
+  const clear = useCallback(() => {
+    stopBrowser(true)
+    runIdRef.current = null
+    void window.jssandbox.cancel()
+    setEntries([])
+    setState('idle')
+    setDurationMs(null)
+    setMarker(null)
+  }, [stopBrowser])
+
+  return {
+    entries,
+    state,
+    durationMs,
+    marker,
+    previewToken,
+    hybridHtml,
+    run,
+    cancel,
+    clear
+  }
+}
