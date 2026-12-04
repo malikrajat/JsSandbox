@@ -62,6 +62,10 @@ mac:
     - dmg
   icon: build/icon.png
   category: public.app-category.developer-tools
+  # Universal merge builds an unpack glob from every unpacked file, which can
+  # exceed minimatch's 64 KB limit (for example with happy-dom installed).
+  # Dynamic per-architecture ASARs avoid that limit.
+  mergeASARs: false
   x64ArchFiles: "**/node_modules/{esbuild,@esbuild}/**"
 linux:
   target:

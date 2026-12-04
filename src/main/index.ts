@@ -43,6 +43,11 @@ let packages: PackageService | null = null
 app.setName('JsSandbox')
 app.setAppUserModelId(app.isPackaged ? APP_ID : DEV_APP_ID)
 
+function packagedAppRoot(): string {
+  const appPath = app.getAppPath()
+  return appPath.endsWith('.asar') ? `${appPath}.unpacked` : appPath
+}
+
 function esbuildBinaryPath(): string | null {
   if (!app.isPackaged) return null
   const platformPackage = `${process.platform}-${process.arch}`
@@ -50,7 +55,7 @@ function esbuildBinaryPath(): string | null {
     process.platform === 'win32'
       ? ['node_modules', '@esbuild', platformPackage, 'esbuild.exe']
       : ['node_modules', '@esbuild', platformPackage, 'bin', 'esbuild']
-  const candidate = join(process.resourcesPath, 'app.asar.unpacked', ...parts)
+  const candidate = join(packagedAppRoot(), ...parts)
   return existsSync(candidate) ? candidate : null
 }
 
@@ -423,7 +428,7 @@ app.whenReady().then(async () => {
 
   const nodePaths = [
     app.isPackaged
-      ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules')
+      ? join(packagedAppRoot(), 'node_modules')
       : join(process.cwd(), 'node_modules')
   ]
 
