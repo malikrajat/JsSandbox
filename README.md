@@ -152,8 +152,17 @@ Windows installer:
 npm run dist
 ```
 
-The installer is written to `release/`. An unpacked build can be produced with
-`npm run pack:dir`.
+Platform-specific installers:
+
+```bash
+npm run dist:win    # Windows x64 NSIS installer
+npm run dist:linux  # Linux x64 AppImage, deb and rpm packages
+npm run dist:mac    # macOS universal DMG for Intel and Apple Silicon
+```
+
+The installers are written to `release/`. Build macOS installers on macOS,
+and Linux packages on Linux (or in a Linux CI runner/container). An unpacked
+build can be produced with `npm run pack:dir`.
 
 ## Using JsSandbox
 

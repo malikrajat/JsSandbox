@@ -119,6 +119,9 @@ alongside the changes that define the release.
 - Custom JSON update feeds through `JSSANDBOX_UPDATE_FEED` or the Advanced
   settings panel.
 - Windows NSIS installer plus macOS DMG and Linux AppImage build targets.
+- Platform-specific packaging commands: `npm run dist:win` for Windows x64,
+  `npm run dist:linux` for AppImage, deb and rpm packages, and `npm run dist:mac`
+  for a universal DMG covering Intel and Apple Silicon.
 
 ### Changed
 
