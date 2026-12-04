@@ -62,6 +62,7 @@ mac:
     - dmg
   icon: build/icon.png
   category: public.app-category.developer-tools
+  x64ArchFiles: "**/node_modules/@esbuild/darwin-*/**"
 linux:
   target:
     - AppImage

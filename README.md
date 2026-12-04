@@ -161,8 +161,9 @@ npm run dist:mac    # macOS universal DMG for Intel and Apple Silicon
 ```
 
 The installers are written to `release/`. Build macOS installers on macOS,
-and Linux packages on Linux (or in a Linux CI runner/container). An unpacked
-build can be produced with `npm run pack:dir`.
+and Linux packages on Linux (or in a Linux CI runner/container). The macOS
+universal build installs both the Intel and Apple Silicon esbuild binaries
+automatically. An unpacked build can be produced with `npm run pack:dir`.
 
 ## Using JsSandbox
 

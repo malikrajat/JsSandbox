@@ -25,7 +25,7 @@
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb rpm --x64",
-    "dist:mac": "npm run build && electron-builder --mac dmg --universal"
+    "dist:mac": "node scripts/prepare-mac-universal.mjs && npm run build && electron-builder --mac dmg --universal"
   },
   "dependencies": {
     "@types/prop-types": "^15.7.15",

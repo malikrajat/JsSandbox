@@ -121,7 +121,8 @@ alongside the changes that define the release.
 - Windows NSIS installer plus macOS DMG and Linux AppImage build targets.
 - Platform-specific packaging commands: `npm run dist:win` for Windows x64,
   `npm run dist:linux` for AppImage, deb and rpm packages, and `npm run dist:mac`
-  for a universal DMG covering Intel and Apple Silicon.
+  for a universal DMG covering Intel and Apple Silicon. The macOS build installs
+  both the x64 and arm64 esbuild binaries automatically.
 
 ### Changed
 
