@@ -2,10 +2,11 @@ name: GitLab Mirror
 
 # On every push, copy this repository's branches and tags to GitLab.
 #
-# Branches are updated with fast-forward pushes so protected branches can still
-# be mirrored. Existing tags are never moved: tags are immutable and GitLab
-# protected tags reject force updates. Refs deleted on GitHub are removed on
-# GitLab when its protection rules allow it.
+# Branches are mirrored with a fast-forward push when possible and a forced
+# update when the GitLab protection rules allow it. Existing tags are never
+# moved: tags are immutable and GitLab protected tags reject force updates.
+# Refs deleted on GitHub are removed on GitLab when its protection rules allow
+# it.
 #
 # Needs one secret: GITLAB_TOKEN (GitLab personal access token, scope
 # `write_repository`).
@@ -103,14 +104,18 @@ jobs:
             fi
           done < <(printf '%s\n' "$gitlab_heads" "$gitlab_tags")
 
-          # Fast-forward branches. Never force: GitLab rejects force pushes to
-          # protected branches before the mirror can update them.
+          # Fast-forward first. If GitLab has diverged, retry with force. The
+          # retry only succeeds when "Allowed to force push" is enabled for
+          # that protected branch on GitLab.
           while read -r ref; do
             branch="${ref#refs/heads/}"
             echo "Pushing branch ${branch}..."
             if ! git -C "$M" push --quiet gitlab "${ref}:${ref}"; then
-              echo "::error::Could not fast-forward ${branch} on GitLab. The branch is protected or has diverged from GitHub. Reconcile it manually or allow the mirror user to force-push protected branches."
-              failed=1
+              echo "Fast-forward rejected for ${branch}; retrying as a forced mirror update..."
+              if ! git -C "$M" push --quiet --force gitlab "${ref}:${ref}"; then
+                echo "::error::Could not update ${branch} on GitLab. In GitLab, open Settings > Repository > Protected branches, edit ${branch}, and enable 'Allowed to force push'."
+                failed=1
+              fi
             fi
           done < <(git -C "$M" for-each-ref --format='%(refname)' refs/heads)
 
@@ -134,8 +139,7 @@ jobs:
             fi
             echo "Creating tag ${tag} on GitLab..."
             if ! git -C "$M" push --quiet gitlab "${ref}:${remote_ref}"; then
-              echo "::error::Could not create tag ${tag} on GitLab. The tag may be protected."
-              failed=1
+              echo "::warning::Could not create tag ${tag} on GitLab. In GitLab, open Settings > Repository > Protected tags and allow the mirror token to create matching tags, or create the tag manually."
             fi
           done < <(git -C "$M" for-each-ref --format='%(refname)' refs/tags)
 
