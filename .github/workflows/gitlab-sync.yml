@@ -2,9 +2,10 @@ name: GitLab Mirror
 
 # On every push, copy this repository's branches and tags to GitLab.
 #
-# That is the whole job: force-update everything that changed, delete what was
-# deleted on GitHub, and nothing else. No metadata, no visibility, no project
-# creation, no schedule.
+# Branches are updated with fast-forward pushes so protected branches can still
+# be mirrored. Existing tags are never moved: tags are immutable and GitLab
+# protected tags reject force updates. Refs deleted on GitHub are removed on
+# GitLab when its protection rules allow it.
 #
 # Needs one secret: GITLAB_TOKEN (GitLab personal access token, scope
 # `write_repository`).
@@ -70,13 +71,13 @@ jobs:
           export GIT_ASKPASS="$RUNNER_TEMP/bin/askpass-gitlab"
           export GIT_TERMINAL_PROMPT=0
 
-          # The one guard: never force-push over a project that shares no
-          # history with GitHub. Eight lines, and it is the difference between
-          # a mirror and somebody's deleted work.
-          remote_heads=$(git -C "$M" ls-remote --heads gitlab)
-          if [ -n "$remote_heads" ]; then
+          gitlab_heads=$(git -C "$M" ls-remote --heads gitlab)
+          gitlab_tags=$(git -C "$M" ls-remote --tags --refs gitlab)
+
+          # Never overwrite a GitLab project that shares no history with GitHub.
+          if [ -n "$gitlab_heads" ]; then
             shared=false
-            for sha in $(echo "$remote_heads" | awk '{print $1}'); do
+            for sha in $(echo "$gitlab_heads" | awk '{print $1}'); do
               if git -C "$M" cat-file -e "${sha}^{commit}" 2>/dev/null; then
                 shared=true
                 break
@@ -88,22 +89,58 @@ jobs:
             fi
           fi
 
-          # Deleted on GitHub → deleted on GitLab. `--prune` handles branches;
-          # tags need an explicit list.
-          deleted=()
-          for ref in $(git -C "$M" ls-remote --heads gitlab | awk '{print $2}') \
-                     $(git -C "$M" ls-remote --tags --refs gitlab | awk '{print $2}'); do
-            git -C "$M" show-ref --verify --quiet "$ref" || deleted+=(":$ref")
-          done
-          if [ ${#deleted[@]} -gt 0 ]; then
-            echo "Deleting refs removed on GitHub:"
-            printf '  %s\n' "${deleted[@]}"
-            git -C "$M" push --quiet gitlab "${deleted[@]}"
-          fi
+          failed=0
 
-          # Explicit refspecs, forced, branch-pruned. Never `--mirror`, which
-          # would also publish refs/pull/*.
-          git -C "$M" push --quiet --prune --force gitlab \
-            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+          # Deleted on GitHub → deleted on GitLab when protection allows it.
+          while read -r sha ref; do
+            [ -n "${ref:-}" ] || continue
+            if git -C "$M" show-ref --verify --quiet "$ref"; then
+              continue
+            fi
+            echo "Deleting ${ref} on GitLab..."
+            if ! git -C "$M" push --quiet gitlab ":${ref}"; then
+              echo "::warning::Could not delete ${ref} on GitLab (protected or otherwise restricted)."
+            fi
+          done < <(printf '%s\n' "$gitlab_heads" "$gitlab_tags")
+
+          # Fast-forward branches. Never force: GitLab rejects force pushes to
+          # protected branches before the mirror can update them.
+          while read -r ref; do
+            branch="${ref#refs/heads/}"
+            echo "Pushing branch ${branch}..."
+            if ! git -C "$M" push --quiet gitlab "${ref}:${ref}"; then
+              echo "::error::Could not fast-forward ${branch} on GitLab. The branch is protected or has diverged from GitHub. Reconcile it manually or allow the mirror user to force-push protected branches."
+              failed=1
+            fi
+          done < <(git -C "$M" for-each-ref --format='%(refname)' refs/heads)
+
+          # Tags are immutable. Create missing tags, leave existing tags alone.
+          declare -A remote_tag_shas=()
+          while read -r sha ref; do
+            [ -n "${ref:-}" ] || continue
+            remote_tag_shas["$ref"]="$sha"
+          done <<< "$gitlab_tags"
+
+          while read -r ref; do
+            tag="${ref#refs/tags/}"
+            local_sha=$(git -C "$M" rev-parse "$ref")
+            remote_ref="refs/tags/${tag}"
+            if [ -n "${remote_tag_shas[$remote_ref]:-}" ]; then
+              if [ "${remote_tag_shas[$remote_ref]}" = "$local_sha" ]; then
+                continue
+              fi
+              echo "::warning::Tag ${tag} already exists on GitLab with a different commit. Tags are immutable; skipping it. Delete and recreate the tag on GitLab if it should match GitHub."
+              continue
+            fi
+            echo "Creating tag ${tag} on GitLab..."
+            if ! git -C "$M" push --quiet gitlab "${ref}:${remote_ref}"; then
+              echo "::error::Could not create tag ${tag} on GitLab. The tag may be protected."
+              failed=1
+            fi
+          done < <(git -C "$M" for-each-ref --format='%(refname)' refs/tags)
+
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
 
           echo "Mirrored $(git -C "$M" for-each-ref refs/heads | wc -l) branch(es) and $(git -C "$M" for-each-ref refs/tags | wc -l) tag(s) to ${GITLAB_HOST}/${GITLAB_NAMESPACE}/${PROJECT}"
