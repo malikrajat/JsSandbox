@@ -602,10 +602,6 @@ Author of 15+ open-source libraries and 100+ technical articles, driving innovat
   Made with care and love by <a href="https://rajatmalik.dev">Rajat Malik</a> for the JavaScript community
 </p>
 
-<p align="center">
-  <a href="https://github.com/malikrajat/JsSandbox/stargazers">Star on GitHub</a> •
-  <a href="https://jsandbox.rajatmalik.dev">View </a> •
-</p>
 
 <p align="center">
   Made with dedication by <a href="https://rajatmalik.dev">Rajat Malik</a>
