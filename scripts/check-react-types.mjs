@@ -1,10 +1,10 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const workspace = await mkdtemp(join(tmpdir(), 'jssandbox-react-types-'))
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 await page.waitForSelector('.monaco-editor', { timeout: 20_000 })
 await page.evaluate((dir) => {

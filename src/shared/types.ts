@@ -30,6 +30,7 @@ export interface RunLocation {
 export interface CompilePayload {
   ok: boolean
   code?: string
+  native?: boolean
   error?: {
     title: string
     text: string
@@ -62,9 +63,9 @@ export type RunEvent =
 
 export interface AppInfo {
   version: string
-  electron: string
+  tauri: string
   node: string
-  chrome: string
+  webview: string
   cwd: string
   platform: string
 }

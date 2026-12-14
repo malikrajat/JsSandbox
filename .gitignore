@@ -1,7 +1,17 @@
 node_modules/
+dist/
 out/
 release/
 screenshots/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+src-tauri/resources/engine/
+src-tauri/resources/types/
+src-tauri/resources/node/
+src-tauri/.cache/
 *.log
 .DS_Store
 Thumbs.db
+
+*.tsbuildinfo

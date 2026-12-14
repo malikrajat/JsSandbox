@@ -1,0 +1,154 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::models::{OpenFileResult, SaveFileRequest, SaveFileResult};
+
+const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn add_filters<R: tauri::Runtime>(
+    builder: tauri_plugin_dialog::FileDialogBuilder<R>,
+) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    builder
+        .add_filter(
+            "JavaScript and TypeScript",
+            &["js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts"],
+        )
+        .add_filter("JSON", &["json"])
+        .add_filter("Text", &["txt", "md"])
+        .add_filter("All files", &["*"])
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+pub fn open_text_file(app: &AppHandle) -> Result<Option<OpenFileResult>, String> {
+    let Some(file) = add_filters(app.dialog().file().set_title("Open file")).blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = crate::state::clean_path(&file.into_path().map_err(|error| error.to_string())?);
+
+    let info = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if !info.is_file() {
+        return Err("That path is not a file.".to_string());
+    }
+    if info.len() > MAX_FILE_BYTES {
+        return Err("That file is larger than 5 MB. Open a smaller snippet.".to_string());
+    }
+    let content = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+
+    Ok(Some(OpenFileResult {
+        path: path.to_string_lossy().to_string(),
+        name: file_name(&path),
+        content,
+    }))
+}
+
+fn safe_suggested_name(value: &str) -> String {
+    let cleaned = Path::new(value.trim())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("snippet.js");
+    let cleaned: String = cleaned
+        .chars()
+        .filter(|character| {
+            !matches!(
+                character,
+                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+            ) && !character.is_control()
+        })
+        .take(120)
+        .collect();
+    if cleaned.is_empty() {
+        "snippet.js".to_string()
+    } else {
+        cleaned
+    }
+}
+
+pub fn save_text_file(
+    app: &AppHandle,
+    request: SaveFileRequest,
+) -> Result<Option<SaveFileResult>, String> {
+    if request.content.chars().count() > MAX_FILE_BYTES as usize {
+        return Err("That snippet is larger than 5 MB and cannot be saved.".to_string());
+    }
+
+    let mut target = request
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+
+    if let Some(path) = &target {
+        if !path.is_absolute() {
+            return Err("The save path must be absolute.".to_string());
+        }
+    }
+
+    if target.is_none() {
+        let suggested = safe_suggested_name(&request.suggested_name);
+        let default_path = app
+            .path()
+            .document_dir()
+            .map(|directory| directory.join(&suggested))
+            .unwrap_or_else(|_| PathBuf::from(&suggested));
+        let builder = add_filters(
+            app.dialog()
+                .file()
+                .set_title("Save file")
+                .set_file_name(&suggested)
+                .set_directory(default_path.parent().unwrap_or(Path::new("."))),
+        );
+        let Some(file) = builder.blocking_save_file() else {
+            return Ok(None);
+        };
+        target = Some(crate::state::clean_path(
+            &file.into_path().map_err(|error| error.to_string())?,
+        ));
+    }
+
+    let target = target.ok_or_else(|| "Invalid save request.".to_string())?;
+    fs::write(&target, request.content.as_bytes()).map_err(|error| error.to_string())?;
+
+    Ok(Some(SaveFileResult {
+        path: target.to_string_lossy().to_string(),
+        name: file_name(&target),
+    }))
+}
+
+pub fn pick_directory(app: &AppHandle) -> Result<Option<String>, String> {
+    let Some(folder) = app
+        .dialog()
+        .file()
+        .set_title("Choose a working directory")
+        .blocking_pick_folder()
+    else {
+        return Ok(None);
+    };
+    let path = crate::state::clean_path(&folder.into_path().map_err(|error| error.to_string())?);
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+pub fn open_external(app: &AppHandle, raw_url: &str) -> Result<(), String> {
+    let candidate = raw_url.trim();
+    if candidate.is_empty() || candidate.len() > 4096 {
+        return Err("Invalid URL.".to_string());
+    }
+    let url = url::Url::parse(candidate).map_err(|_| "Invalid URL.".to_string())?;
+    if url.scheme() != "http" && url.scheme() != "https" && url.scheme() != "mailto" {
+        return Err("Only http, https and mailto links can be opened.".to_string());
+    }
+    app.opener()
+        .open_url(url.to_string(), None::<&str>)
+        .map_err(|error| error.to_string())
+}

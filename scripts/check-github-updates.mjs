@@ -1,15 +1,15 @@
 import { createServer } from 'node:http'
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
 const release = {
-  tag_name: 'v2.0.1',
-  html_url: 'https://github.com/malikrajat/JSandbox/releases/tag/v2.0.1',
+  tag_name: 'v3.0.1',
+  html_url: 'https://github.com/malikrajat/JSandbox/releases/tag/v3.0.1',
   body: 'GitHub release notes from the local test server.',
   published_at: '2026-12-01T10:00:00Z',
   assets: [
     {
-      name: 'JsSandbox-2.0.1-Setup.exe',
-      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-2.0.1-Setup.exe'
+      name: 'JsSandbox-3.0.1-Setup.exe',
+      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-3.0.1-Setup.exe'
     }
   ]
 }
@@ -30,7 +30,7 @@ const env = { ...process.env, JSSANDBOX_GITHUB_API_URL: `http://127.0.0.1:${port
 delete env.JSSANDBOX_UPDATE_FEED
 env.JSSANDBOX_UPDATE_REPO = 'malikrajat/JSandbox'
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000, env })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000, env })
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))

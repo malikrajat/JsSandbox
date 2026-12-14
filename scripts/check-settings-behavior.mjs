@@ -1,6 +1,6 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (error) => {
@@ -32,17 +32,19 @@ await page.waitForSelector('.monaco-editor', { timeout: 20_000 })
 await page.waitForTimeout(2_500)
 
 await openSettings()
-await page.locator('.toggle-row', { hasText: 'Run while typing' }).locator('.toggle').click()
+await page.locator('.toggle-row', { hasText: 'Auto Run' }).locator('.toggle').click()
+await page.locator('.settings-nav-item').filter({ hasText: 'Appearance' }).click()
 await page.locator('.range-field input').evaluate((element) => {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
   setter?.call(element, '18')
   element.dispatchEvent(new Event('input', { bubbles: true }))
   element.dispatchEvent(new Event('change', { bubbles: true }))
 })
+await page.locator('.settings-nav-item').filter({ hasText: 'Editor' }).click()
 await page.locator('.settings-section select').selectOption('4')
-await page.locator('.toggle-row', { hasText: 'Word wrap' }).locator('.toggle').click()
+await page.locator('.toggle-row', { hasText: 'Line Wrap' }).locator('.toggle').click()
 await page.locator('.toggle-row', { hasText: 'Minimap' }).locator('.toggle').click()
-await page.locator('.toggle-row', { hasText: 'Line numbers' }).locator('.toggle').click()
+await page.locator('.toggle-row', { hasText: 'Line Numbers' }).locator('.toggle').click()
 await page.waitForTimeout(400)
 await closeSettings()
 
@@ -73,6 +75,7 @@ await page.waitForTimeout(2_500)
 console.log('after manual run:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
 
 await openSettings()
+await page.locator('.settings-nav-item').filter({ hasText: 'General' }).click()
 await page.locator('.toggle-row', { hasText: 'Clear output on every run' }).locator('.toggle').click()
 await closeSettings()
 await setCode("console.log('second run')\n'second result'")

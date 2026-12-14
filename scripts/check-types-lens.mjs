@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,7 +24,7 @@ const broken: number = z.string()
 broken
 `
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (error) => {

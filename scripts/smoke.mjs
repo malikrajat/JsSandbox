@@ -1,21 +1,19 @@
-import { _electron as electron } from 'playwright-core'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { launchApp } from './tauri-harness.mjs'
 
 const root = process.cwd()
 const screenshots = join(root, 'screenshots')
 await mkdir(screenshots, { recursive: true })
 
-const app = await electron.launch({
-  args: ['.'],
-  cwd: root,
-  timeout: 30_000,
-  env: { ...process.env, JSSANDBOX_DEBUG: '1', JSSANDBOX_TIMEOUT_MS: '5000' }
+const app = await launchApp({
+  executablePath: join(root, 'src-tauri', 'target', 'debug', 'jssandbox.exe'),
+  env: { JSSANDBOX_DEBUG: '1', JSSANDBOX_TIMEOUT_MS: '5000' }
 })
 
-const electronProcess = app.process()
-electronProcess.stdout?.on('data', (chunk) => process.stdout.write(`[main] ${chunk}`))
-electronProcess.stderr?.on('data', (chunk) => process.stdout.write(`[main:err] ${chunk}`))
+const appProcess = app.process()
+appProcess.stdout?.on('data', (chunk) => process.stdout.write(`[app] ${chunk}`))
+appProcess.stderr?.on('data', (chunk) => process.stdout.write(`[app:err] ${chunk}`))
 
 const page = await app.firstWindow()
 page.on('console', (message) => {
@@ -80,7 +78,7 @@ await page.waitForTimeout(3_000)
 console.log('\n--- top-level await ---')
 console.log(await page.locator('.console-body').innerText())
 
-await setCode("import pc from 'picocolors'\npc.green('npm package works')")
+await setCode("import React from 'react'\nReact.version")
 await page.locator('.run-button').click()
 await page.waitForTimeout(3_500)
 console.log('\n--- npm package import ---')

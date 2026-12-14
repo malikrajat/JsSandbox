@@ -1,11 +1,11 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const root = process.cwd()
 await mkdir(join(root, 'screenshots'), { recursive: true })
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: root,
   timeout: 30_000,
@@ -52,7 +52,7 @@ await setCode("'second tab'")
 await wait(3_500)
 console.log(await page.locator('.console-body').innerText())
 
-await page.locator('button[title="Snippet library"]').click()
+await page.locator('button[title="Snippets"]').click()
 await page.waitForSelector('.modal-snippets')
 await page.locator('.snippet-save input').fill('Smoke snippet')
 await page.locator('.snippet-save .primary-button').click()
@@ -67,6 +67,7 @@ console.log('modal still open:', await page.locator('.modal-snippets').count())
 
 await page.locator('button[title="Settings"]').click()
 await page.waitForSelector('.modal-settings')
+await page.getByRole('button', { name: /Appearance/ }).click()
 await page.getByRole('button', { name: /Daylight/ }).click()
 await wait(300)
 console.log('\n--- theme ---')
@@ -112,7 +113,7 @@ await page.screenshot({ path: join(root, 'screenshots', 'v2-ai.png') })
 await page.locator('button[aria-label="Close assistant"]').click()
 
 await page.locator('button[title="Settings"]').click()
-await page.getByRole('button', { name: /Packages/ }).click()
+await page.locator('.settings-nav-item').filter({ hasText: 'NPM' }).click()
 await wait(500)
 console.log('\n--- packages ---')
 console.log('workspace:', await page.locator('.workspace-path').innerText())

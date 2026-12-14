@@ -1,6 +1,7 @@
-import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { launchApp } from './tauri-harness.mjs'
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,
@@ -67,6 +68,19 @@ page.on('dialog', async (dialog) => {
 })
 await page.locator('.tab.is-active').hover()
 await page.locator('.tab.is-active .tab-close').click({ force: true })
+await page.waitForTimeout(500)
+if (process.platform === 'win32') {
+  try {
+    execFileSync('powershell', [
+      '-NoProfile',
+      '-Command',
+      "$w=New-Object -ComObject WScript.Shell; $w.AppActivate('JsSandbox'); Start-Sleep -Milliseconds 400; $w.SendKeys('{ENTER}')"
+    ])
+    dialogs += 1
+  } catch {
+    // The native dialog may already be gone.
+  }
+}
 await page.waitForTimeout(500)
 console.log('confirm dismiss dialogs:', dialogs, 'tabs:', await page.locator('.tab').count())
 

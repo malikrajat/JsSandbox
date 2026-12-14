@@ -1,6 +1,6 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 await page.waitForSelector('.monaco-editor', { timeout: 20_000 })
 await page.evaluate(() => localStorage.clear())
@@ -29,7 +29,8 @@ await page.keyboard.press('Escape')
 
 await page.locator('button[title="Settings"]').click()
 await page.waitForSelector('.modal-settings')
-await page.locator('.toggle-row', { hasText: 'Inline diagnostics' }).locator('.toggle').click()
+await page.locator('.settings-nav-item').filter({ hasText: 'Editor' }).click()
+await page.locator('.toggle-row', { hasText: 'Linting' }).locator('.toggle').click()
 await page.waitForTimeout(500)
 await page.locator('.modal-settings .modal-head .icon-button').click()
 await page.waitForTimeout(600)
@@ -40,7 +41,8 @@ console.log('glyph:', await page.locator('.jssandbox-glyph-error').count())
 
 await page.locator('button[title="Settings"]').click()
 await page.waitForSelector('.modal-settings')
-await page.locator('.toggle-row', { hasText: 'Inline diagnostics' }).locator('.toggle').click()
+await page.locator('.settings-nav-item').filter({ hasText: 'Editor' }).click()
+await page.locator('.toggle-row', { hasText: 'Linting' }).locator('.toggle').click()
 await page.waitForTimeout(500)
 await page.locator('.modal-settings .modal-head .icon-button').click()
 await page.waitForTimeout(700)

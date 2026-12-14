@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -25,8 +25,8 @@ const broken: number = z.string()
 broken
 `
 
-const app = await electron.launch({
-  executablePath: join(root, 'release', 'win-unpacked', 'JsSandbox.exe'),
+const app = await launchApp({
+  executablePath: join(root, 'src-tauri', 'target', 'release', 'jssandbox.exe'),
   args: [],
   timeout: 60_000,
   env: { ...process.env, JSSANDBOX_DEBUG: '1' }

@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 
@@ -44,7 +44,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
 console.log('mock server on', port)
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,

@@ -180,9 +180,9 @@ export function AboutDialog({
           </section>
 
           <div className="about-runtime">
-            <span>Electron {appInfo?.electron ?? '—'}</span>
+            <span>Tauri {appInfo?.tauri ?? '—'}</span>
             <span>Node.js {appInfo?.node ?? '—'}</span>
-            <span>Chromium {appInfo?.chrome ?? '—'}</span>
+            <span>WebView {appInfo?.webview ?? '—'}</span>
             <span>{appInfo?.platform ?? '—'}</span>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { createServer } from 'node:http'
 
 let captured = null
@@ -24,7 +24,7 @@ const server = createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 await page.waitForSelector('.monaco-editor', { timeout: 20_000 })
 await page.evaluate((baseUrl) => {

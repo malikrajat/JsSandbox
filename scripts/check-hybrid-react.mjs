@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
 const code = `import React from 'react'
 import { createRoot } from 'react-dom/client'
@@ -6,7 +6,7 @@ createRoot(document.getElementById('root')!).render(<h1 id="react-hybrid">Hybrid
 console.log('react hybrid loaded')
 'hybrid react done'`
 
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
+const app = await launchApp({ args: ['.'], cwd: process.cwd(), timeout: 30_000 })
 const page = await app.firstWindow()
 page.on('pageerror', (error) => console.log('[pageerror]', error.message))
 await page.waitForSelector('.monaco-editor', { timeout: 20_000 })

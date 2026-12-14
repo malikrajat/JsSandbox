@@ -1,12 +1,12 @@
 import { createServer } from 'node:http'
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
 const feed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '2.0.1',
-      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
+      version: '3.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox-3.0.1-Setup.exe',
       notes: 'Settings update check test.',
       publishedAt: '2026-11-24'
     })
@@ -15,7 +15,7 @@ const feed = createServer((_request, response) => {
 await new Promise((resolve) => feed.listen(0, '127.0.0.1', resolve))
 const { port } = feed.address()
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,
@@ -52,9 +52,12 @@ console.log('settings closed:', await page.locator('.modal-settings').count())
 await page.getByRole('button', { name: 'Remind me later' }).click()
 await page.waitForTimeout(300)
 
-await app.evaluate(({ BrowserWindow }) => {
-  BrowserWindow.getAllWindows()[0].webContents.send('updates:open')
-})
+await page.evaluate(() =>
+  window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+    event: 'updates:open',
+    payload: null
+  })
+)
 await page.waitForSelector('.modal-update', { timeout: 10_000 })
 console.log('notification click opened prompt:', await page.locator('.modal-update').count())
 await page.locator('.modal-update .modal-head .icon-button').click()

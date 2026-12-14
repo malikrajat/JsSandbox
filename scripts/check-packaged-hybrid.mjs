@@ -1,9 +1,9 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { join } from 'node:path'
 
 const root = process.cwd()
-const app = await electron.launch({
-  executablePath: join(root, 'release', 'win-unpacked', 'JsSandbox.exe'),
+const app = await launchApp({
+  executablePath: join(root, 'src-tauri', 'target', 'release', 'jssandbox.exe'),
   args: [],
   timeout: 60_000,
   env: { ...process.env, JSSANDBOX_DEBUG: '1' }

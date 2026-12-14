@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 
 esbuild.buildSync({
-  entryPoints: ['src/main/compiler.ts'],
+  entryPoints: ['src/engine/compiler.ts'],
   bundle: true,
   platform: 'node',
   format: 'cjs',

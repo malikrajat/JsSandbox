@@ -7,6 +7,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react'
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog'
 import type {
   AppInfo,
   Language,
@@ -410,7 +411,7 @@ export default function App() {
   const copyDebugLog = useCallback(async () => {
     const lines = [
       `JsSandbox ${appInfo?.version ?? 'unknown'}`,
-      `Electron ${appInfo?.electron ?? '?'} · Node.js ${appInfo?.node ?? '?'} · Chromium ${appInfo?.chrome ?? '?'}`,
+      `Tauri ${appInfo?.tauri ?? '?'} · Node.js ${appInfo?.node ?? '?'} · WebView ${appInfo?.webview ?? '?'}`,
       `Platform: ${appInfo?.platform ?? 'unknown'}`,
       `Theme: ${settings.theme} (${settings.themeMode}, showing ${effectiveTheme}) · Layout: ${settings.layout}`,
       `Working directory: ${cwd || '(not set)'}`,
@@ -731,14 +732,18 @@ export default function App() {
     (id: string) => {
       if (tabs.length <= 1) return
       const tab = tabs.find((entry) => entry.id === id)
-      if (
-        settings.confirmClose &&
-        tab?.code.trim() &&
-        !window.confirm(`Close "${tab.name}"?`)
-      ) {
+      if (!settings.confirmClose || !tab?.code.trim()) {
+        closeTab(id)
         return
       }
-      closeTab(id)
+      void confirmDialog(`Close "${tab.name}"?`, {
+        title: 'JsSandbox',
+        kind: 'warning'
+      })
+        .then((confirmed) => {
+          if (confirmed) closeTab(id)
+        })
+        .catch(() => undefined)
     },
     [tabs, settings.confirmClose, closeTab]
   )

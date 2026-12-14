@@ -1,13 +1,13 @@
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
 const feed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '2.0.1',
-      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
+      version: '3.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox-3.0.1-Setup.exe',
       notes: 'Packaged update prompt smoke test.',
       publishedAt: '2026-12-01'
     })
@@ -16,8 +16,8 @@ const feed = createServer((_request, response) => {
 await new Promise((resolve) => feed.listen(0, '127.0.0.1', resolve))
 const { port } = feed.address()
 
-const app = await electron.launch({
-  executablePath: join(process.cwd(), 'release', 'win-unpacked', 'JsSandbox.exe'),
+const app = await launchApp({
+  executablePath: join(process.cwd(), 'src-tauri', 'target', 'release', 'jssandbox.exe'),
   args: [],
   timeout: 60_000,
   env: {
@@ -47,7 +47,7 @@ await page.getByRole('button', { name: 'Remind me later' }).click()
 await page.waitForTimeout(250)
 
 const notificationResult = await page.evaluate(() =>
-  window.jssandbox.notifyUpdate({ version: '2.0.1', notes: 'Packaged notification smoke test' })
+  window.jssandbox.notifyUpdate({ version: '3.0.1', notes: 'Packaged notification smoke test' })
 )
 console.log('packaged native notification accepted:', notificationResult)
 

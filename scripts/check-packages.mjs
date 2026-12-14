@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 const workspace = await mkdtemp(join(tmpdir(), 'jssandbox-pkg-test-'))
 console.log('workspace:', workspace)
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,

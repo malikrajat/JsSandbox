@@ -730,7 +730,7 @@ export function SettingsDialog({
               )}
 
               <p className="settings-note">
-                Disabled or invalid keys are skipped. Reserved Electron and runner variables
+                Disabled or invalid keys are skipped. Reserved system and runner variables
                 cannot be overridden. Values are stored locally, not encrypted.
               </p>
             </div>

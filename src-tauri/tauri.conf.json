@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "JsSandbox",
+  "version": "3.0.0",
+  "identifier": "com.jssandbox.app",
+  "build": {
+    "beforeDevCommand": "npm run dev:web",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "npm run clean:bundle && npm run build:web",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "resources/engine": "engine",
+      "resources/types": "types",
+      "resources/node/LICENSE": "NODE-LICENSE",
+      "../build/icon.png": "icon.png",
+      "../LICENSE": "LICENSE"
+    },
+    "externalBin": ["binaries/node", "binaries/esbuild"],
+    "copyright": "Copyright (c) 2025-2026 Rajat Malik and JsSandbox contributors",
+    "publisher": "Rajat Malik",
+    "category": "DeveloperTool",
+    "shortDescription": "A free, open-source desktop JavaScript playground.",
+    "longDescription": "JsSandbox is a free, open-source desktop JavaScript playground with instant evaluation, TypeScript and npm support.",
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

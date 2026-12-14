@@ -72,7 +72,7 @@ export function StatusBar({
             <option value="node">Node.js</option>
           </select>
           <span className="status-version">
-            {runtime === 'browser' ? appInfo?.chrome : appInfo?.node}
+            {runtime === 'browser' ? appInfo?.webview : appInfo?.node}
           </span>
         </span>
         {envCount > 0 && (

@@ -54,11 +54,12 @@ export function useRunner() {
 
   const append = useCallback(
     (kind: ConsoleEntry['kind'], text: string, title?: string, line?: number) => {
-      counterRef.current += 1
+      const id = counterRef.current + 1
+      counterRef.current = id
       setEntries((previous) => [
         ...previous,
         {
-          id: counterRef.current,
+          id,
           kind,
           text,
           title,

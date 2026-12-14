@@ -1,22 +1,22 @@
 import { createServer } from 'node:http'
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
 const updateFeed = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
     JSON.stringify({
-      version: '2.0.1',
-      url: 'https://example.com/jssandbox/JsSandbox-2.0.1-Setup.exe',
+      version: '3.0.1',
+      url: 'https://example.com/jssandbox/JsSandbox_3.0.1_x64-setup.exe',
       notes:
-        'New workspace logo and taskbar icon.\nUpdate prompts with system notifications.\nDeveloper and hire section with references.',
-      publishedAt: '2026-11-24'
+        'Tauri 2 desktop shell with the same JsSandbox interface.\nFaster hybrid runtime and package-aware TypeScript.\nFirst-launch import of 2.x tabs, snippets and settings.',
+      publishedAt: '2026-12-13'
     })
   )
 })
 await new Promise((resolve) => updateFeed.listen(0, '127.0.0.1', resolve))
 const { port } = updateFeed.address()
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,
@@ -73,7 +73,7 @@ await page.evaluate(() => {
 })
 await page.reload()
 await page.waitForSelector('.modal-update', { timeout: 20_000 })
-await page.getByRole('button', { name: 'Skip this version' }).click()
+await page.getByRole('button', { name: 'Skip this version' }).click({ force: true })
 await page.waitForTimeout(350)
 console.log(
   'skipped version:',

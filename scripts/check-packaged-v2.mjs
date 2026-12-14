@@ -1,11 +1,11 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const root = process.cwd()
-const executablePath = join(root, 'release', 'win-unpacked', 'JsSandbox.exe')
+const executablePath = join(root, 'src-tauri', 'target', 'release', 'jssandbox.exe')
 const workspace = await mkdtemp(join(tmpdir(), 'jssandbox-packaged-test-'))
 
 let aiRequests = 0
@@ -34,7 +34,7 @@ const server = createServer((request, response) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
 
-const app = await electron.launch({
+const app = await launchApp({
   executablePath,
   args: [],
   timeout: 60_000,

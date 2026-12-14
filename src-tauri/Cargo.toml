@@ -1,0 +1,64 @@
+[package]
+name = "jssandbox"
+version = "3.0.0"
+description = "A free, open-source desktop JavaScript playground with instant evaluation, TypeScript and npm support."
+authors = ["Rajat Malik <contact@rajatmalik.dev>"]
+license = "MIT"
+repository = "https://github.com/malikrajat/JSandbox"
+edition = "2021"
+rust-version = "1.92"
+
+[lib]
+name = "jssandbox_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.5.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = ["devtools"] }
+tauri-plugin-dialog = "2.6.0"
+tauri-plugin-notification = "2.3.3"
+tauri-plugin-opener = "2.5.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "net", "time", "sync", "fs", "macros", "rt-multi-thread"] }
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tempfile = "3"
+url = "2"
+percent-encoding = "2"
+rusty-leveldb = "4.0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Memory",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging"
+] }
+tauri-winrt-notification = "0.8.1"
+winreg = "0.56"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = [
+  "apple-native"
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = [
+  "sync-secret-service",
+  "crypto-rust"
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

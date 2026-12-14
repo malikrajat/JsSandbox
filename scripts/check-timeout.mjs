@@ -1,6 +1,6 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,
@@ -37,7 +37,7 @@ await run()
 await page.waitForTimeout(1_500)
 console.log('\n--- lingering timer ---')
 console.log(await page.locator('.console-body').innerText())
-await page.locator('.icon-button').click()
+await page.locator('button[title^="Clear output"]').click()
 await page.waitForTimeout(500)
 console.log('\n--- after clear (stops runner) ---')
 console.log(await page.locator('.console-body').innerText())

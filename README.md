@@ -1,11 +1,16 @@
 # JsSandbox
 
-**Version 2.0.0** — a free, open-source JavaScript playground for your desktop.
+**Version 3.0.0** — a free, open-source JavaScript playground for your desktop.
 
 JsSandbox is a from-scratch, MIT-licensed scratchpad where JavaScript, TypeScript,
 JSX, and TSX run as you type. It is not affiliated with, copied from, or built on
 top of any commercial application. There is no subscription, license key, or
 locked tier. See [CHANGELOG.md](CHANGELOG.md) for the release history.
+
+Version 3 is a complete migration from Electron to **Tauri 2**. The React
+interface, Monaco editor, themes, shortcuts, menus and workflows are unchanged,
+while the desktop shell, packaging, updates and platform integration now run on
+Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 
 ![JsSandbox screenshot](docs/screenshot.png)
 
@@ -29,7 +34,7 @@ locked tier. See [CHANGELOG.md](CHANGELOG.md) for the release history.
 - **JavaScript, TypeScript, JSX, TSX** via esbuild.
 - **Top-level `await`** and async output that keeps streaming after the initial
   evaluation finishes.
-- **Node.js runtime** in a dedicated utility process.
+- **Node.js runtime** in a dedicated bundled Node.js sidecar process.
 - **Browser runtime** in a sandboxed web view, with a live DOM/canvas preview.
 - **Browser & Node.js hybrid runtime** with Node APIs plus a DOM, and a live
   rendered DOM snapshot preview.
@@ -94,7 +99,7 @@ locked tier. See [CHANGELOG.md](CHANGELOG.md) for the release history.
   append code into the editor.
 - API keys are stored per provider with Windows DPAPI credential protection
   (or the operating system's secure storage elsewhere) and are used only in the
-  main process.
+  Rust backend.
 
 ## Screenshots
 
@@ -131,8 +136,9 @@ prefer the native squiggles only.
 
 ## Quick start
 
-Requires Node.js 20 or newer for development. The packaged app needs Node.js
-and npm only if you want to use the in-app package manager.
+Requires Node.js 20 or newer and Rust 1.92 or newer for development. The
+packaged app bundles its own Node.js runtime; a system Node.js/npm installation
+is only needed for the in-app package manager.
 
 ```bash
 npm install
@@ -146,24 +152,26 @@ npm run build
 npm run start
 ```
 
-Windows installer:
+Installer:
 
 ```bash
 npm run dist
 ```
 
-Platform-specific installers:
+Windows, Linux and macOS installers:
 
 ```bash
 npm run dist:win    # Windows x64 NSIS installer
+npm run dist:win:offline # Windows installer with the WebView2 offline runtime
 npm run dist:linux  # Linux x64 AppImage, deb and rpm packages
 npm run dist:mac    # macOS universal DMG for Intel and Apple Silicon
 ```
 
-The installers are written to `release/`. Build macOS installers on macOS,
-and Linux packages on Linux (or in a Linux CI runner/container). The macOS
-universal build installs both the Intel and Apple Silicon esbuild binaries
-automatically. An unpacked build can be produced with `npm run pack:dir`.
+The installers are written to `src-tauri/target/release/bundle/`. Build macOS
+installers on macOS, and Linux packages on Linux (or in a Linux CI runner/container).
+The macOS universal build downloads both Intel and Apple Silicon Node.js binaries
+and combines them with `lipo`. An unpacked debug build can be produced with
+`npm run build:debug`.
 
 ## Using JsSandbox
 
@@ -225,10 +233,10 @@ browser. Node.js built-ins such as `fs` and `path` are not available there. For
 storage compatibility, `localStorage` and `sessionStorage` fall back to an
 in-memory implementation inside the sandbox.
 
-**Browser & Node.js** runs code in a utility process with Node APIs plus a
-happy-dom DOM. It previews the resulting DOM as a live snapshot, so it is ideal
-for scripts that need both sides but not for interactive browser apps or canvas
-rendering. Use the Browser runtime for those.
+**Browser & Node.js** runs code in the bundled Node.js sidecar with Node APIs
+plus a happy-dom DOM. It previews the resulting DOM as a live snapshot, so it is
+ideal for scripts that need both sides but not for interactive browser apps or
+canvas rendering. Use the Browser runtime for those.
 
 ![Hybrid runtime](docs/hybrid.png)
 
@@ -264,8 +272,8 @@ The prompt offers **Update now**, **Remind me later** and **Skip this version**:
   appears. A manual **Check for updates** still shows it.
 
 Publish the installer as a GitHub release asset named like
-`JsSandbox-2.0.0-Setup.exe`. JsSandbox detects the newest non-prerelease release and
-selects the matching asset for the current platform. The default repository is
+`JsSandbox_3.0.0_x64-setup.exe`. JsSandbox detects the newest non-prerelease
+release and selects the matching asset for the current platform. The default repository is
 read from `package.json` (`malikrajat/JSandbox` in this build) and can be
 overridden without rebuilding:
 
@@ -279,8 +287,8 @@ in **Settings → Advanced**. The feed is a small JSON file:
 
 ```json
 {
-  "version": "2.0.0",
-  "url": "https://example.com/jssandbox/JsSandbox-2.0.0-Setup.exe",
+  "version": "3.0.0",
+  "url": "https://example.com/jssandbox/JsSandbox_3.0.0_x64-setup.exe",
   "notes": "What changed in this release.",
   "publishedAt": "2026-12-04"
 }
@@ -315,7 +323,7 @@ Direct links:
 
 Keys are stored per provider and encrypted with Windows DPAPI on Windows (or
 the operating system's secure storage elsewhere). They are never sent to the
-renderer after saving; requests are made from the Electron main process.
+renderer after saving; requests are made from the Tauri Rust backend.
 
 ## Keyboard shortcuts
 
@@ -333,14 +341,14 @@ renderer after saving; requests are made from the Electron main process.
 
 ## How it works
 
-1. The renderer sends code and settings over a small preload IPC bridge.
-2. The main process instruments top-level expressions for REPL-style results
-   and bundles the snippet with esbuild (ESM, inline source maps). Runtime
-   errors are isolated per top-level expression so later statements can keep
-   running.
+1. The renderer sends code and settings over narrow Tauri commands and events.
+2. The Rust backend instruments top-level expressions for REPL-style results
+   through the bundled Node.js compiler and bundles the snippet with esbuild
+   (ESM, inline source maps). Runtime errors are isolated per top-level
+   expression so later statements can keep running.
 3. **Node.js** code is written to a temporary `.mjs` file and executed by a
-   dedicated Electron utility process. Console output, results, and errors
-   stream back over IPC.
+   dedicated Node.js sidecar process. Console output, results, and errors
+   stream back over a loopback channel and Tauri events.
 4. **Browser** code is compiled for the browser and imported by a sandboxed
    iframe. The iframe relays console output and results over `postMessage`.
 5. **npm** operations run through the local Node.js/npm installation and stream
@@ -352,33 +360,59 @@ renderer after saving; requests are made from the Electron main process.
 is a local development tool, not a security sandbox for hostile code. Only run
 code you trust.
 
-Browser snippets run in a sandboxed iframe with no Node.js access. The renderer
-uses `contextIsolation`, has no Node integration, and exposes only a narrow IPC
-API. package installation scripts are opt-in. AI keys use the operating
-system's secure storage when available.
+Browser snippets run in a sandboxed iframe with no Node.js access. The Tauri
+renderer has no Node.js integration and exposes only the commands listed in the
+`src-tauri/capabilities` configuration. Package installation scripts are opt-in.
+AI keys use Windows DPAPI or the operating system's secure storage.
 
 ## Development
 
 ```text
 src/
-  main/        Electron main process, compiler, runner, packages, AI, secrets
-  preload/     Narrow IPC bridge
+  engine/      Node.js compiler and runner (bundled into the Tauri app)
   renderer/    React UI, Monaco, web view, settings, snippets, assistant
-  shared/      Types shared by all processes
-scripts/       Playwright smoke tests and icon generation
+  shared/      Types shared by the renderer and engine
+src-tauri/
+  src/         Rust backend: commands, runner, packages, AI, updates, secrets
+  resources/   Generated Node.js engine and type resources
+  capabilities/ Tauri permission configuration
+scripts/       Playwright/Tauri smoke tests, engine and Node.js preparation
 ```
 
 Useful commands:
 
 ```bash
 npm run typecheck
+npm run check:versions
 npm run smoke
-npm run pack:dir
+npm run build:debug
 npm run dist
 ```
 
 The `scripts/check-*.mjs` files are end-to-end checks for tabs, packages,
-browser preview, AI, themes, and the packaged app.
+browser preview, AI, themes, and the packaged app. They drive the real Tauri
+window through the WebView2 debugging protocol.
+
+## Migrating from 2.x
+
+- Replace any Electron-specific build files with `src-tauri/tauri.conf.json`,
+  the platform configuration files, capabilities, icons and the Rust backend
+  shipped in this repository.
+- The Node.js runtime is now bundled as a Tauri sidecar, so end users do not
+  need a system Node.js installation for snippets. npm still uses a detected
+  system npm, exactly as 2.x did.
+- The in-app update flow, GitHub/JSON feeds, update prompt, native notifications,
+  DPAPI-backed AI keys and file dialogs are preserved. The updater is
+  implemented in the Rust backend so existing unsigned NSIS releases and custom
+  JSON feeds continue to work without a Tauri signing key.
+- Tauri uses the operating system webview (WebView2 on Windows, WebKit on macOS
+  and Linux) instead of shipping Chromium. Rendering is the same Chromium engine
+  on Windows; macOS and Linux use the system WebKit engine.
+- On first launch, JsSandbox copies JsSandbox keys from the Electron 2.x
+  localStorage profile (`%APPDATA%\JsSandbox\Local Storage\leveldb` on Windows)
+  into the Tauri webview before the interface starts. The DPAPI secrets file in
+  `%APPDATA%\JsSandbox\secrets.json` is read by 3.x when present. The import is
+  best-effort and leaves existing 3.x data untouched.
 
 ## Limitations and next steps
 
@@ -400,8 +434,9 @@ browser preview, AI, themes, and the packaged app.
 - Native update notifications depend on the operating system notification
   service and may be suppressed by Focus Assist or notification settings.
 - AI responses are non-streaming.
-- The UI is optimized for Windows; the build configuration also targets macOS
-  and Linux.
+- The UI is optimized for Windows; the Tauri configuration also targets macOS
+  and Linux. The operating system webview can differ slightly between those
+  platforms.
 
 ## Author
 

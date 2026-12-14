@@ -1,19 +1,19 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { join } from 'node:path'
 
 const root = process.cwd()
-const executablePath = join(root, 'release', 'win-unpacked', 'JsSandbox.exe')
+const executablePath = join(root, 'src-tauri', 'target', 'release', 'jssandbox.exe')
 
-const app = await electron.launch({
+const app = await launchApp({
   executablePath,
   args: [],
   timeout: 60_000,
   env: { ...process.env, JSSANDBOX_DEBUG: '1', JSSANDBOX_TIMEOUT_MS: '5000' }
 })
 
-const electronProcess = app.process()
-electronProcess.stdout?.on('data', (chunk) => process.stdout.write(`[main] ${chunk}`))
-electronProcess.stderr?.on('data', (chunk) => process.stdout.write(`[main:err] ${chunk}`))
+const appProcess = app.process()
+appProcess.stdout?.on('data', (chunk) => process.stdout.write(`[main] ${chunk}`))
+appProcess.stderr?.on('data', (chunk) => process.stdout.write(`[main:err] ${chunk}`))
 
 const page = await app.firstWindow()
 page.on('console', (message) => {

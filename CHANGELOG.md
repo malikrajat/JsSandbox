@@ -9,6 +9,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [3.0.0] - 2026-12-13
+
+### Highlights
+
+- JsSandbox 3.0.0 is a full desktop-shell migration from Electron to **Tauri 2**
+  with the same React interface, Monaco editor, themes, menus, shortcuts and
+  workflows.
+- The installer is substantially smaller because Tauri uses the operating
+  system webview instead of shipping Chromium.
+- Node.js snippets, Browser snippets and the Browser & Node.js hybrid runtime
+  all continue to work, without requiring Node.js to be installed for snippets.
+- Existing 2.x workspaces are imported on first launch, including tabs,
+  snippets, settings, environment variables, layout and update state.
+
+### Added
+
+- A Rust/Tauri backend for windows, menus, file dialogs, external links,
+  package management, AI requests, updates, notifications, secrets and type
+  declaration resolution.
+- Bundled **Node.js**, **esbuild**, TypeScript and React sidecar/runtime
+  resources, so Node.js, JSX, TSX and npm imports work in a fresh installation.
+- First-launch migration from the Electron 2.x local-storage profile. It reads
+  both the LevelDB write-ahead log and compacted tables, copies only
+  `jssandbox:*` keys, and never overwrites existing 3.x data.
+- Native close-tab confirmation through the Tauri dialog plugin, preserving the
+  existing `Confirm Close` setting.
+- Windows toast notifications with click-to-focus and click-to-open the update
+  prompt, plus native notification click handling on macOS and Linux.
+- Platform-specific Tauri configuration and capabilities for Windows, macOS and
+  Linux, with Tauri-generated application icons, `.icns`, `.ico` and PNG assets.
+- A dedicated Windows installer with a bundled WebView2 bootstrapper, plus
+  `npm run dist:win:offline` for a fully offline WebView2 installer.
+- Desktop and Start Menu shortcuts, so JsSandbox is available from the Windows
+  home screen and Start menu immediately after installation.
+- Bundled Node.js license in the packaged resources.
+- Full WebView2 version reporting in the About panel and status bar, sourced
+  from the installed WebView2 runtime.
+- Additional navigation and new-window guards that open external links in the
+  default browser instead of navigating or spawning untrusted app windows.
+- Tauri-aware Playwright checks and a shared `tauri-harness.mjs` used by the
+  existing feature, packaged-app and smoke-test suite.
+
+### Changed
+
+- Migrated the desktop shell from Electron to Tauri 2 while keeping the visual
+  design, layout, typography, themes and in-app application menu unchanged.
+- Replaced the Electron main process with a Rust backend and the preload bridge
+  with typed Tauri commands and events.
+- Replaced Electron utility processes with dedicated Node.js sidecar processes
+  while preserving console streaming, REPL results, source maps, top-level
+  await, timeout, stop and async output.
+- Moved packaging from electron-builder to Tauri NSIS, DMG, AppImage, deb and
+  rpm bundles.
+- Moved the npm package manager, AI provider handling, update service, DPAPI
+  secrets and type service into the Rust backend without changing their
+  renderer-facing behaviour.
+- The app now bundles its own Node.js runtime for snippets. A system Node.js/npm
+  installation is still detected for in-app npm installs, as in 2.x.
+- Window geometry is matched to Electron: a 1380 × 880 outer window with the
+  same 1364 × 841 content area on Windows, and the original 940 × 560 minimum.
+- Disabled WebView2 spell checking, default context menus and browser
+  accelerator keys where they would otherwise differ from the Electron shell.
+- Updated the version to **3.0.0** across npm, Cargo, Tauri, installers and the
+  About screen.
+
+### Fixed
+
+- Fixed duplicate React keys in the console when multiple run events were
+  batched into one render. Console entry IDs are now allocated before the
+  state update.
+- Fixed type declaration resolution for paths containing `..` segments. This
+  removes duplicate virtual declaration files, false Monaco type errors and
+  premature type-bundle truncation for packages such as Zod.
+- Fixed hybrid-runtime startup latency by bundling happy-dom into the runner
+  instead of resolving thousands of files at runtime.
+- Fixed the Windows executable metadata so the file description, product name,
+  product version and company name all report Rajat Malik / JsSandbox correctly.
+- Fixed packaged resource paths on Windows by normalizing Tauri’s verbatim
+  `\\?\` paths before passing them to Node.js and esbuild.
+- Fixed non-Windows AI key storage so a keyring failure falls back to a readable
+  local record instead of an empty encrypted value.
+- Fixed notification clicks on macOS and Linux so they focus the main window and
+  reopen the update prompt.
+- Fixed new-window and external-navigation handling to keep links out of the
+  application webview.
+
+### Performance
+
+- Reduced installer size by using the system webview and Tauri NSIS bundling.
+- Reduced hybrid runtime startup by shipping happy-dom as part of the runner
+  bundle.
+- Moved type declaration walking off the async command thread so the Tauri
+  event loop stays responsive while Monaco type data is loaded.
+- Packaged esbuild as a Tauri sidecar so compiles use the bundled binary without
+  resolving an npm package at runtime.
+- Kept the 60-second idle shutdown for the Node.js runner and the five-minute
+  npm timeout to avoid orphaned processes.
+
+### Security
+
+- Kept Windows DPAPI encryption for AI keys and added OS keyring storage for
+  macOS and Linux.
+- Kept the browser runtime in a sandboxed iframe with no Node.js access.
+- Kept npm install scripts disabled by default and opt-in.
+- Added Tauri capability scoping for the main window instead of exposing a
+  generic filesystem or shell bridge.
+- Kept external-link validation restricted to `http:`, `https:` and `mailto:`.
+
+### Removed
+
+- Removed Electron, electron-vite, electron-builder, the Electron main process,
+  the preload bridge, the Electron utility runner and the `release/win-unpacked`
+  packaging layout.
+- Removed the old macOS esbuild-universal helper in favour of the unified
+  Node.js/esbuild sidecar preparation script.
+
+### Migration
+
+- The first 3.x launch imports Electron 2.x `jssandbox:*` local-storage keys.
+- A `.electron-migration-v1` marker prevents re-importing after the user clears
+  local storage.
+- The existing `%APPDATA%\JsSandbox\secrets.json` DPAPI file is read directly,
+  so saved AI keys continue to work.
+- The working directory, split layout, theme, snippets, tabs and update
+  reminder/skip state are preserved where present.
+
 ## [2.0.0] - 2026-12-04
 
 This is the first public 2.x release of JsSandbox. Because no earlier changelog
@@ -171,6 +297,7 @@ alongside the changes that define the release.
 
 - Initial repository setup, MIT license and project documentation.
 
-[Unreleased]: https://github.com/malikrajat/JsSandbox/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/malikrajat/JsSandbox/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v3.0.0
 [2.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v2.0.0
 [1.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v1.0.0

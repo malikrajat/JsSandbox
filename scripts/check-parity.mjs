@@ -1,8 +1,8 @@
-import { _electron as electron } from 'playwright-core'
+import { launchApp } from './tauri-harness.mjs'
 import { mkdir } from 'node:fs/promises'
 
 await mkdir('screenshots', { recursive: true })
-const app = await electron.launch({
+const app = await launchApp({
   args: ['.'],
   cwd: process.cwd(),
   timeout: 30_000,

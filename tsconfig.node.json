@@ -11,12 +11,12 @@
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
     "types": ["node"],
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
     "noEmit": true
   },
   "include": [
-    "electron.vite.config.ts",
-    "src/main/**/*.ts",
-    "src/preload/**/*.ts",
+    "vite.config.ts",
+    "src/engine/**/*.ts",
     "src/shared/**/*.ts"
   ]
 }
