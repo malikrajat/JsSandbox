@@ -1,4 +1,10 @@
-import type { Language, Runtime } from '../../shared/types'
+import type {
+  InspectNode,
+  LabBenchResult,
+  LabTestResult,
+  Language,
+  Runtime
+} from '../../shared/types'
 
 export type ThemeId =
   | 'bespin'
@@ -54,6 +60,13 @@ export interface EnvVar {
   secret?: boolean
 }
 
+export interface EnvProfile {
+  id: string
+  name: string
+  baseUrl: string
+  vars: EnvVar[]
+}
+
 export interface ConsoleEntry {
   id: number
   kind: 'log' | 'info' | 'warn' | 'error' | 'debug' | 'trace' | 'result'
@@ -61,6 +74,32 @@ export interface ConsoleEntry {
   title?: string
   line?: number
   timestamp: number
+  inspect?: InspectNode
+}
+
+export interface SnapshotRecord {
+  id: string
+  tabId: string
+  name: string
+  code: string
+  language: Language
+  runtime: Runtime
+  status: 'success' | 'error'
+  durationMs: number
+  output: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface BenchBaseline {
+  id: string
+  label: string
+  createdAt: number
+  runtime: Runtime
+  appVersion: string
+  nodeVersion: string
+  platform: string
+  results: LabBenchResult[]
 }
 
 export interface TimelineEntry {
@@ -85,6 +124,8 @@ export interface RunRecord {
   timeline: TimelineEntry[]
   pinned: boolean
   packageHash?: string
+  tests?: LabTestResult[]
+  benches?: LabBenchResult[]
 }
 
 export interface EditorSettings {

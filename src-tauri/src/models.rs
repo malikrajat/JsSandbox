@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub struct RunRequest {
     pub show_undefined: Option<bool>,
     #[serde(default)]
     pub loop_protection: Option<bool>,
+    #[serde(default)]
+    pub lab_line: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -115,6 +118,8 @@ pub enum RunEvent {
         timestamp: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         line: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inspect: Option<Value>,
     },
     Result {
         run_id: String,
@@ -122,6 +127,12 @@ pub enum RunEvent {
         duration_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         line: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inspect: Option<Value>,
+    },
+    Lab {
+        run_id: String,
+        record: Value,
     },
     Timeline {
         run_id: String,

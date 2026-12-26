@@ -35,14 +35,32 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Run Diff** — compare two runs, or the current editor against a saved run,
   with side-by-side code and output diffs, a timing delta and a copyable
   summary.
+- **Test & Benchmark Lab** — inline `test()` / `expect()` and `bench()` run in
+  Node.js and Browser, with pass/fail gutter markers, expected-vs-actual
+  failures, Run all / Run current / Watch mode, ops/sec and p50/p95/memory
+  tables, saved benchmark baselines and copyable Markdown reports.
+- **Runtime Matrix** — run one snippet sequentially in Node.js, Browser and
+  Browser & Node.js, compare status, output, duration and capability warnings,
+  diff any two runtimes and copy a Markdown report; each matrix run is recorded
+  in Run history.
+- **Output snapshots and regression pins** — save expected output per tab, see
+  a diff when a later run changes it and update intentionally; pin runs as
+  input/output regression checks and re-check one or all pins in one click.
+- **Environment profiles** — keep separate dev/staging/prod variable sets and
+  base URLs, switch the active profile from Settings, the status bar or the
+  command palette before the next run.
 - **Command palette and Quick Open** — fuzzy-search commands, settings, themes
   and saved snippets with `Ctrl/Cmd+Shift+P` (or `F1`), and jump to tabs, recent
   files and snippets with `Ctrl/Cmd+P`.
-- **Bug Capsules and standalone HTML export** — save a reproducible
-  `.jssandbox` capsule with redacted environment values, reproduction notes and
-  the recorded run, then import it to open the code with its output or replay
-  it. Browser snippets can also be exported as one self-contained HTML file with
-  Preview, Code and Output views for offline sharing.
+- **Shareable `.jssandbox` snapshots, Markdown and backups** — export a bug
+  capsule or a version-2 workspace snapshot with tabs, a settings subset,
+  redacted environment profiles and optional output, then restore it on import;
+  copy any run as Markdown; export/import every local JsSandbox data set as one
+  JSON backup archive.
+- **Keyboard and screen-reader polish** — modal focus traps with focus restore,
+  roving-tabindex tabs with arrow/Home/End/F2 keys, `Ctrl/Cmd+Tab` and
+  `Ctrl/Cmd+1..9` tab switching, a skip link, labelled controls and visible
+  focus outlines.
 - **Working directory picker** so imports resolve from any project.
 - **Resizable editor/output and console/preview splits.**
 - **Workspace logo and matching app/taskbar icon** shared by the window, menu and About screen.
@@ -71,6 +89,12 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Expression timeline** — the Console's Timeline tab lists each top-level
   expression with its line, ok/error status, duration and output; click a row to
   jump to that line in the editor.
+- **Inline tests and benchmarks** — `test(name, fn)`, `it()`, `describe()`,
+  `expect(actual)` matchers and `bench(name, fn, options)` are available as
+  globals in Node.js, Browser and Hybrid runs. Tests support `toBe`, `toEqual`,
+  `toContain`, `toHaveLength`, `toMatch`, `toThrow`, numeric comparisons,
+  `toBeCloseTo`, truthiness/null checks and `.not`; benchmarks accept
+  `{ warmup, time, iterations }` options.
 - **Resilient execution** — a runtime error no longer throws away earlier output.
   Top-level expression statements keep running independently, and each error is
   reported on its own line. Throws inside other top-level statements (for example
@@ -81,9 +105,11 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   workspace, with live npm output. Install scripts are opt-in.
 - **Custom `.npmrc`** for registry, SSL and auth settings used by npm installs.
 - **Import npm packages** directly in snippets; they are bundled with esbuild.
-- **Environment variables** shared by Node.js and Browser snippets. Mark any
-  value as **Secret** to mask it in the UI and redact it from captured logs,
-  expression timelines, run history and bug capsules.
+- **Environment profiles and variables** shared by Node.js and Browser
+  snippets. Each profile has its own variables and Base URL (exposed as
+  `API_BASE_URL` unless overridden); only the active profile is sent to a run.
+  Mark any value as **Secret** to mask it in the UI and redact it from captured
+  logs, expression timelines, run history, snapshots and bug capsules.
 - **Bundled React runtime** so JSX works even in an empty workspace. A React
   installed in your workspace takes precedence.
 
@@ -116,12 +142,24 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 ### Console
 - `console.log/info/warn/error/debug/trace`, groups, counters, timers, tables,
   and object inspection.
+- **Value inspector 2.0** — logged objects and results render as expandable
+  trees with circular-reference leaves, `Map`, `Set`, typed arrays,
+  `ArrayBuffer`, DOM nodes, errors, dates, regexps, promises, truncation badges
+  and custom formatters via `Symbol.for('jssandbox.inspect')` (or Node's
+  `util.inspect.custom`). Branches render only when expanded and secret
+  redaction walks the graph.
+- **Error explainer** — click **Explain this error** on any error entry for an
+  offline plain-language cause, likely fixes, docs link and a runnable
+  suggestion you can copy or open in a new tab.
 - Copy any entry, clear output, and see the final result inline.
 - **Search and filters** — filter the current run by text or regular expression
   and by level (results, errors, warnings, logs), pin important entries, group
   repeated log lines, and clear a single repeated group.
 - **Expression timeline** — per-expression status, duration, output and
   click-to-jump line navigation.
+- **Tests, Bench, Snapshot and Copy MD** — the Console toolbar switches between
+  Console, Timeline, Tests and Bench views, shows the current tab's snapshot
+  status and copies the whole run as Markdown.
 - Compile/runtime errors with source-mapped locations and editor markers.
 
 ### Runs, debugging and sharing
@@ -132,12 +170,30 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Run diff** inside Run history: pick two runs or the current editor as the
   left side, view side-by-side code and output diffs, see the timing delta and
   copy a summary.
-- **Bug Capsule export** from Tools → Export Bug Capsule with a redaction
-  preview and optional reproduction notes; **Import Bug Capsule** opens the
-  code in a tab and lets you open it with its recorded output or replay it.
+- **Regression pins** inside Run history: pin a run to keep its code and
+  expected output, then use **Re-check** or **Re-check all pins** after changing
+  dependencies or runtimes. Each check reruns in isolation with the active
+  environment profile and shows pass/fail with an expected-vs-actual diff.
+- **Output snapshots** from the Console snapshot chip or Tools → Output
+  Snapshots: save expected output per tab, diff it after a later run, update it
+  intentionally, restore the snapshot code or delete it.
+- **Runtime matrix** from Actions → Run Runtime Matrix or the command palette:
+  sequential isolated Node.js, Browser and Hybrid runs with capability warnings,
+  output diff and Markdown report.
+- **Copy run as Markdown** from the Console **Copy MD** button or Run history's
+  **Copy as Markdown** action: code, output, runtime, timing, environment keys,
+  optional timeline and lab results in one paste-ready block.
+- **Bug Capsule and workspace snapshot export** from Tools → Export Bug Capsule
+  / Export Workspace Snapshot with a redaction preview, optional reproduction
+  notes and toggles for settings, environment, workspace tabs and output.
+  **Import** offers Open tab only, Restore snapshot (tabs, settings, non-secret
+  environment, recorded output) or Restore & replay.
 - **Standalone HTML export** from Tools → Export Standalone HTML: bundles the
   current browser snippet with esbuild into a single offline HTML file with
   Preview, Code and Output toggles, then reveals the saved file.
+- **Full data backup** from Settings → Data, Tools or the command palette:
+  export every local JsSandbox data set as one JSON archive, or import an
+  archive after reviewing its summary and reloading.
 - **Logpoints** — click the editor gutter to toggle a `//?` comment on that
   line; logpoints show a gutter marker and are removed with another click.
 
@@ -259,18 +315,130 @@ The same tab exposes a `.npmrc` editor. Use it to set a private registry,
 `strict-ssl`, auth tokens or other npm options. Click **Save** to apply it to
 the in-app package manager; **Reset** restores the npm defaults.
 
-### Environment variables
-Open **Settings → Environment** and add key/value pairs. Enabled variables are
-passed to Node.js snippets through `process.env` and exposed as `process.env` in
-the Browser preview. They are stored locally on this machine in the app profile
-(not encrypted).
+### Environment profiles and variables
+Open **Settings → Environment** to manage named profiles (for example
+Development, Staging and Production). Each profile keeps its own key/value pairs
+and a **Base URL**, which is exposed as `API_BASE_URL` unless the profile
+defines an `API_BASE_URL` variable itself. Enabled variables from the active
+profile are passed to Node.js snippets through `process.env` and exposed as
+`process.env` in the Browser preview. They are stored locally on this machine in
+the app profile (not encrypted).
+
+Switch the active profile from the Settings selector, the status-bar profile
+chip, or the command palette (`Switch environment profile: …`). The active
+profile is used for the next run, regression re-checks and the runtime matrix.
 
 Tick **Secret** on a row to mask its value in Settings and redact it from
-captured console output, expression timeline entries, run history and exported
-bug capsules. Secret redaction is best-effort substring replacement for enabled
-secret values of three or more characters, applied after output is captured;
-the code still receives the real value at runtime. Standalone HTML exports omit
-environment values.
+captured console output, expression timeline entries, run history, snapshots and
+exported bug capsules. Secret redaction is best-effort substring replacement for
+enabled secret values of three or more characters, applied after output is
+captured; the code still receives the real value at runtime. Standalone HTML
+exports omit environment values.
+
+### Tests and benchmarks
+Open the Console **Tests** tab (or run **Run all tests** from the command
+palette / Actions menu) to execute inline tests:
+
+```js
+test('adds numbers', () => {
+  expect(1 + 1).toBe(2)
+})
+
+test('rejects invalid JSON', () => {
+  expect(() => JSON.parse('{')).toThrow()
+})
+```
+
+- **Run all tests** runs every `test()`/`it()` in the snippet.
+- **Run current** runs only the test at or above the cursor line.
+- **Watch** re-runs tests automatically when the snippet changes (with
+  Auto-run on, every edit already reruns; with Auto-run off, Watch debounces
+  and reruns tests).
+- Passing and failing tests show ✓/✕ gutter markers in the editor; failures
+  list the error and expected vs actual values, and line buttons jump to the
+  declaration.
+- **Copy report** copies a Markdown report with test results and benchmark
+  tables.
+
+The **Bench** tab runs `bench()` calls with warmup, timed iterations, ops/sec,
+mean, p50/p95, min/max and memory delta (Node heap delta or
+`performance.memory` when available in Browser):
+
+```js
+bench('for loop', () => {
+  let total = 0
+  for (let i = 0; i < 1000; i += 1) total += i
+  return total
+}, { warmup: 20, time: 100 })
+```
+
+Save a named baseline to compare later runs after code, dependency or runtime
+changes; the table shows ops/sec deltas with improved/regressed styling.
+Benchmarks are single-run measurements and can vary with machine load.
+
+### Output snapshots
+Run a tab, then click the Console **Snapshot** chip (or Tools → Output
+Snapshots) and choose **Save output snapshot**. The snapshot stores the expected
+output for that tab. After later runs, the chip shows **Snapshot ✓** when the
+output matches or **Snapshot changed** when it differs; open the panel to see a
+side-by-side diff and choose **Update snapshot** only when the change is
+intentional. You can also restore the snapshot code or delete it. One snapshot
+per tab is kept.
+
+### Runtime matrix
+Use **Actions → Run Runtime Matrix** or the command palette to run the active
+snippet sequentially in Node.js, Browser and Browser & Node.js. The dialog shows
+each runtime's status, duration, output and static capability warnings (for
+example DOM APIs unavailable in Node.js, or Node built-ins unavailable in
+Browser), lets you diff any two runtimes and copy a Markdown report. Each matrix
+run is also added to Run history.
+
+### Error explainer
+When a run produces an error, click **Explain this error** on the error entry in
+the Console. The offline rule-based explainer shows a plain-language cause,
+likely fixes, a docs link and a runnable suggestion you can copy or open in a
+new tab. It covers common nullish property reads, undefined identifiers, const
+assignment, recursion, JSON, syntax, module resolution, DOM/Node globals,
+network and constructor errors; unknown errors get a triage checklist.
+
+### Sharing snapshots and copying runs
+- **Copy run as Markdown** — click **Copy MD** in the Console toolbar or **Copy
+  as Markdown** in Run history to copy code, output, runtime, timing, workspace,
+  environment keys, optional timeline and lab results as one Markdown block.
+- **Export Bug Capsule / Export Workspace Snapshot** — Tools → Export Bug
+  Capsule exports the current snippet; Export Workspace Snapshot includes all
+  open tabs. In the dialog, toggle settings subset, environment, workspace tabs
+  and recorded output; the preview always shows the exact payload. Secret
+  environment values are written as `[REDACTED]` and removed from code/output
+  where present; non-secret environment values and base URLs are included only
+  when Environment is checked.
+- **Import `.jssandbox`** — choose **Open tab only** to add one tab with its
+  recorded output, **Restore snapshot** to replace workspace tabs, apply the
+  settings subset, restore environment profiles (non-secret values and base
+  URLs; secret placeholders keep matching local values or import disabled) and
+  show recorded output, or **Restore & replay** to do the same and rerun the
+  active tab. Version-1 bug capsules remain supported.
+
+### Backup and restore all data
+Open **Settings → Data** (or use the command palette / Tools menu) to export
+every `jssandbox:` local-storage entry — tabs, snippets, environment profiles,
+runs and pins, snapshots, benchmark baselines, settings, recent files and more —
+as one `jssandbox-backup` JSON archive. Importing validates the archive, shows
+a summary of what will be restored, replaces all local JsSandbox keys after
+confirmation and reloads the window. AI provider API keys live in the OS
+keychain and are not included. The archive is plain JSON and can contain
+sensitive local values (non-secret environment variables, `.npmrc` contents), so
+store it safely.
+
+### Keyboard and accessibility
+- Modals, Command Palette and Quick Open trap keyboard focus, close on `Esc`
+  and return focus to the control that opened them.
+- Tabs use roving tabindex: `←`/`→`/`Home`/`End` move between tabs, `F2` renames
+  the focused tab, and `Ctrl/Cmd+Tab` or `Ctrl/Cmd+1..9` switch tabs from
+  anywhere outside a modal.
+- A **Skip to editor** link appears on first Tab, controls have accessible
+  labels and expanded/selected states, and interactive controls show a visible
+  focus outline.
 
 ### Appearance and editor settings
 Open **Settings → Appearance** to choose a theme, font family, and font size,
@@ -410,6 +578,10 @@ renderer after saving; requests are made from the Tauri Rust backend.
 | `Ctrl` / `Cmd` + `Shift` + `K` | Clear output and stop the current run |
 | `Ctrl` / `Cmd` + `T` | New tab |
 | `Ctrl` / `Cmd` + `Shift` + `T` | Reopen the last closed tab |
+| `Ctrl` / `Cmd` + `Tab` / `Shift` + `Tab` | Switch to the next / previous tab |
+| `Ctrl` / `Cmd` + `1..9` | Switch to tab 1–9 |
+| `←` / `→` / `Home` / `End` on a tab | Move between tabs (roving focus) |
+| `F2` on a tab | Rename the focused tab |
 | `Ctrl` / `Cmd` + `O` | Open a file |
 | `Ctrl` / `Cmd` + `S` | Save the current tab |
 | `Ctrl` / `Cmd` + `Shift` + `S` | Save the current tab as a new file |
@@ -516,8 +688,11 @@ npm run dist
 ```
 
 The `scripts/check-*.mjs` files are end-to-end checks for tabs, packages,
-browser preview, AI, themes, Phase 7 P0 roadmap flows (`npm run check -- roadmap-p0`)
-and the packaged app. On Windows they drive the
+browser preview, AI, themes, Phase 7 P0 roadmap flows (`npm run check -- roadmap-p0`),
+the Proof wave (`npm run check -- proof-wave`: tests/benchmarks, baselines,
+snapshots, error explainer, value inspector, runtime matrix, regression pins,
+environment profiles, Markdown copy, `.jssandbox` snapshot restore, full backup
+export/import, focus trap and tab keyboard navigation) and the packaged app. On Windows they drive the
 real Tauri window through the WebView2 debugging protocol; Linux and macOS are
 not covered by these checks. They expect a built debug/release executable and
 the generated engine/Node resources, so run `npm run bootstrap` and
@@ -598,17 +773,35 @@ test. The E2E check runner is not yet part of CI.
   networks.
 - Native update notifications depend on the operating system notification
   service and may be suppressed by Focus Assist or notification settings.
-- Run history, the crash-recovery snapshot and recent files live in the webview
-  `localStorage` (keys `jssandbox:runs.v1`, `jssandbox:crash-session.v1` and
-  `jssandbox:recent-files.v1`); clearing app storage clears them. Crash recovery
-  restores all tabs and the active tab's last output snapshot only.
+- Run history, the crash-recovery snapshot, recent files, snapshots, benchmark
+  baselines and environment profiles live in the webview `localStorage` (keys
+  `jssandbox:runs.v1`, `jssandbox:crash-session.v1`, `jssandbox:recent-files.v1`,
+  `jssandbox:snapshots.v1`, `jssandbox:bench-baselines.v1`,
+  `jssandbox:env-profiles.v1` and `jssandbox:env.v1`); clearing app storage
+  clears them. Crash recovery restores all tabs and the active tab's last output
+  snapshot only (not lab results).
 - Secret environment variables are stored in plaintext in local app storage and
   the redaction is output-side (enabled secret values of three or more
   characters); it is not a protection against code that transforms or partially
   prints a secret. Environment values are not redacted before AI requests
-  (see AI-08 in `ROADMAP.md`).
-- Bug capsules store plain JSON (`.jssandbox`), not zip archives; importing a
-  capsule does not restore redacted environment values automatically.
+  (see AI-08 in `ROADMAP.md`). Full data backups are plain JSON and include
+  non-secret environment values and `.npmrc` contents; secret values are
+  included as stored locally because a backup is meant to restore this machine.
+- Bug capsules and workspace snapshots store plain JSON (`.jssandbox`), not zip
+  archives. Version-2 snapshots restore workspace tabs, the settings subset and
+  non-secret environment values/base URLs; secret values are always exported as
+  `[REDACTED]` and cannot be restored from the file. Notebook mode does not
+  exist yet, so snapshots cover workspace tabs rather than notebook cells.
+- Output snapshots keep one expected output per tab and compare the latest run
+  output only; they do not snapshot DOM previews, files or lab results.
+- Benchmark numbers are single-run measurements with warmup and time budgets;
+  memory is a heap delta (Node) or `performance.memory` when available (Browser)
+  and can vary with machine load. Baselines compare by benchmark name.
+- Runtime matrix runs are sequential and isolated; Browser runs use a hidden
+  sandboxed iframe and Hybrid uses happy-dom, so the matrix does not include
+  interactive preview state. Capability warnings are static source heuristics.
+- The error explainer is offline and rule-based; unknown errors fall back to a
+  generic checklist and no AI call is made automatically.
 - Console search/filter, pins and grouping apply to the output of the current
   run; earlier runs are inspected through Run history and Run diff.
 - Standalone HTML export targets the Browser runtime bundle and does not include

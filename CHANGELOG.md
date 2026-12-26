@@ -9,6 +9,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Phase 8 Proof wave (12 features):**
+  - **Test & Benchmark Lab (SIG-05)** — inline `test()`/`it()`/`describe()`/
+    `expect()` and `bench()` harnesses in Node.js and Browser; Console Tests and
+    Bench tabs with pass/fail gutter markers, expected-vs-actual failures, Run
+    all, Run current (cursor line), Watch mode, ops/sec/p50/p95/memory tables,
+    saved baselines and copyable Markdown reports.
+  - **Runtime Matrix (SIG-06)** — sequential isolated Node.js, Browser and
+    Hybrid runs with status/output/duration cards, static capability warnings,
+    two-runtime output diff, Markdown report and Run history recording.
+  - **Snapshot testing (TST-01)** — one expected-output snapshot per tab with a
+    Console status chip, side-by-side diff on change, intentional Update,
+    restore-code and delete actions.
+  - **Regression pins (TST-06)** — Run history's Regression pins tab re-checks
+    one or all pinned input/output pairs in isolation with the active
+    environment profile and shows pass/fail diffs.
+  - **Benchmark baselines (TST-09)** — save named baselines with runtime,
+    app/Node version and platform; compare ops/sec deltas across runs.
+  - **Error explainer (DBG-04)** — offline rule-based cause, likely fixes, docs
+    link and runnable suggestion (copy or open in a new tab) on Console errors.
+  - **Value inspector 2.0 (DBG-08)** — expandable value graphs with circular
+    references, `Map`/`Set`/typed arrays/`ArrayBuffer`/DOM nodes, truncation
+    badges, custom formatters and secret-redaction support.
+  - **Shareable `.jssandbox` snapshot (SHR-01)** — version-2 snapshots include
+    workspace tabs, a validated settings subset, environment profiles/variables
+    (secrets always `[REDACTED]`) and optional output; export toggles sections
+    with a live preview, and import can restore tabs, settings, non-secret
+    environment and recorded output or replay.
+  - **Copy run as Markdown (SHR-04)** — Console **Copy MD** and Run history
+    **Copy as Markdown** produce a paste-ready block with code, output, runtime,
+    timing, workspace, environment keys, optional timeline and lab results.
+  - **Environment profiles (API-09)** — named profiles with variables and a Base
+    URL exposed as `API_BASE_URL`; switch the active profile from Settings, the
+    status-bar chip or the command palette before the next run.
+  - **Accessibility & keyboard audit (UX-06)** — modal/palette focus traps with
+    focus restore, roving-tabindex tabs with arrow/Home/End/F2 keys,
+    `Ctrl/Cmd+Tab` and `Ctrl/Cmd+1..9` tab switching, skip link, labelled
+    controls and visible focus outlines.
+  - **Full data export/import (TRU-05)** — Settings → Data exports every
+    `jssandbox:` local-storage entry into one `jssandbox-backup` JSON archive;
+    import validates, shows a summary dialog, replaces local keys and reloads.
+- New Proof-wave library tests for value inspection/redaction, lab helpers and
+  Markdown reports, run Markdown, error rules, runtime capabilities, regression
+  pins, snapshots, backup archives and version-2 capsules (22 JS tests total),
+  plus `scripts/check-proof-wave.mjs` end-to-end coverage.
 - **Phase 7 P0 roadmap wave (12 features):**
   - **Run Time Machine (SIG-01)** — every completed run records code,
     language, runtime, cwd, environment keys, duration, package-manifest hash,
@@ -74,6 +118,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Compiler instrumentation now rewrites direct `test()`/`it()`/`bench()` calls
+  with their source line numbers so Run current and gutter markers target the
+  exact declaration; the Node.js and Browser runners emit structured lab events
+  and structured console value graphs.
+- Console entries with object/collection values render the expandable value
+  inspector instead of a flat text line; primitive logs keep the existing text
+  rendering. Error entries gain an **Explain this error** action.
+- Environment variables are now managed through named profiles; the active
+  profile's variables are mirrored to the existing `jssandbox:env.v1` key for
+  compatibility, and the status bar shows the active profile selector.
+- `.jssandbox` exports are version 2 when produced by this release (version-1
+  capsules still import); the export dialog adds section toggles and the import
+  dialog adds **Restore snapshot**.
+- README documents the Proof-wave workflows, shortcuts, accessibility behavior,
+  new local-storage keys and limitations.
 - Compiler instrumentation now also emits expression timeline records with
   per-expression duration and error text for Node.js, Browser and hybrid runs;
   the instrumentation check suite covers the timeline path (10 cases).
@@ -95,6 +154,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Secret redaction now also walks structured value-inspector graphs, and
+  version-2 `.jssandbox` snapshots always write secret environment values as
+  `[REDACTED]` (secret placeholders import disabled unless a matching local
+  secret exists). Full data backups intentionally include local plaintext data
+  (including non-secret environment values and `.npmrc`) and exclude OS-keychain
+  AI keys; the import dialog warns before replacing local data.
 - Secret environment variables (TRU-01) are redacted at output and timeline
   capture time (enabled secret values of 3+ characters), from run history and
   bug capsules, and capsule environment maps always write `[REDACTED]`.

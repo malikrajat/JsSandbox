@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RunRecord } from '../types'
 import { diffLines, type DiffLine } from '../lib/diff'
+import { formatRunAsMarkdown } from '../lib/markdown'
+import { pinName, type PinCheckResult } from '../lib/regression'
+import { formatMs } from '../lib/lab'
 import { Modal } from './Modal'
 
 interface RunsPanelProps {
@@ -13,9 +16,11 @@ interface RunsPanelProps {
   onDelete: (id: string) => void
   onClear: (keepPinned: boolean) => void
   onCopySummary: (text: string) => void
+  onCopyMarkdown: (text: string) => void
+  onRecheckPins: (pins: RunRecord[]) => Promise<PinCheckResult[]>
 }
 
-type ViewMode = 'runs' | 'compare'
+type ViewMode = 'runs' | 'compare' | 'pins'
 const CURRENT = '__current__'
 
 function formatTime(timestamp: number): string {
@@ -86,12 +91,28 @@ export function RunsPanel({
   onTogglePin,
   onDelete,
   onClear,
-  onCopySummary
+  onCopySummary,
+  onCopyMarkdown,
+  onRecheckPins
 }: RunsPanelProps) {
   const [mode, setMode] = useState<ViewMode>('runs')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [leftId, setLeftId] = useState<string>(CURRENT)
   const [rightId, setRightId] = useState<string>('')
+  const [pinResults, setPinResults] = useState<Record<string, PinCheckResult>>({})
+  const [pinBusy, setPinBusy] = useState<string | null>(null)
+
+  const pinnedRuns = useMemo(() => runs.filter((run) => run.pinned), [runs])
+
+  useEffect(() => {
+    setPinResults((previous) => {
+      const next: Record<string, PinCheckResult> = {}
+      for (const [id, result] of Object.entries(previous)) {
+        if (pinnedRuns.some((run) => run.id === id)) next[id] = result
+      }
+      return next
+    })
+  }, [pinnedRuns])
 
   useEffect(() => {
     if (!open) return
@@ -135,6 +156,40 @@ export function RunsPanel({
     ]
     return lines.join('\n')
   }, [codeDiff, leftId, leftRun, outputDiff, rightId, rightRun])
+
+  const runRecheck = async (targets: RunRecord[]) => {
+    if (targets.length === 0 || pinBusy) return
+    setPinBusy(targets.length === 1 ? targets[0].id : 'all')
+    try {
+      const results = await onRecheckPins(targets)
+      setPinResults((previous) => {
+        const next = { ...previous }
+        for (const result of results) next[result.runId] = result
+        return next
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setPinResults((previous) => {
+        const next = { ...previous }
+        for (const pin of targets) {
+          next[pin.id] = {
+            runId: pin.id,
+            pass: false,
+            expected: '',
+            actual: '',
+            expectedStatus: pin.status,
+            actualStatus: 'skipped',
+            durationMs: 0,
+            error: message,
+            skipped: true
+          }
+        }
+        return next
+      })
+    } finally {
+      setPinBusy(null)
+    }
+  }
 
   if (!open) return null
 
@@ -188,6 +243,15 @@ export function RunsPanel({
         >
           Run diff
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'pins'}
+          className={`runs-tab ${mode === 'pins' ? 'is-active' : ''}`}
+          onClick={() => setMode('pins')}
+        >
+          Regression pins{pinnedRuns.length > 0 ? ` (${pinnedRuns.length})` : ''}
+        </button>
       </div>
 
       {mode === 'runs' ? (
@@ -238,7 +302,39 @@ export function RunsPanel({
                     <button
                       type="button"
                       className="ghost-button small"
+                      onClick={() =>
+                        onCopyMarkdown(
+                          formatRunAsMarkdown({
+                            name: `Run ${formatTime(selected.timestamp)}`,
+                            code: selected.code,
+                            language: selected.language,
+                            runtime: selected.runtime,
+                            status: selected.status,
+                            durationMs: selected.durationMs,
+                            timestamp: selected.timestamp,
+                            cwd: selected.cwd,
+                            envKeys: selected.envKeys,
+                            entries: selected.entries,
+                            timeline: selected.timeline,
+                            tests: selected.tests,
+                            benches: selected.benches,
+                            includeTimeline: true
+                          })
+                        )
+                      }
+                      title="Copy this run as a paste-ready Markdown block"
+                    >
+                      Copy as Markdown
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-button small"
                       onClick={() => onTogglePin(selected.id)}
+                      title={
+                        selected.pinned
+                          ? 'Unpin this run'
+                          : 'Pin this run as a regression check (code + expected output)'
+                      }
                     >
                       {selected.pinned ? 'Unpin' : 'Pin'}
                     </button>
@@ -281,7 +377,7 @@ export function RunsPanel({
             )}
           </div>
         </div>
-      ) : (
+      ) : mode === 'compare' ? (
         <div className="runs-compare">
           <div className="runs-compare-pickers">
             <label className="field">
@@ -339,6 +435,125 @@ export function RunsPanel({
               <DiffColumn side="new" lines={outputDiff} emptyLabel="(empty)" />
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="pins-view">
+          <div className="pins-head">
+            <div>
+              <span className="update-section-label">Pinned input/output pairs</span>
+              <p className="settings-note">
+                Pin a run from its detail view, then re-check every pin in one click after changing
+                dependencies, packages or runtimes. Pins run with the active environment profile.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="primary-button small"
+              onClick={() => void runRecheck(pinnedRuns)}
+              disabled={pinnedRuns.length === 0 || pinBusy !== null}
+            >
+              {pinBusy === 'all' ? 'Re-checking…' : 'Re-check all pins'}
+            </button>
+          </div>
+          {pinnedRuns.length === 0 ? (
+            <div className="runs-empty">
+              No regression pins yet. Open the Runs tab, select a run and choose Pin to save its
+              code and expected output for one-click re-checks.
+            </div>
+          ) : (
+            <div className="pins-list">
+              {pinnedRuns.map((pin, index) => {
+                const result = pinResults[pin.id]
+                const pinDiff = result && !result.pass && !result.skipped
+                  ? diffLines(result.expected, result.actual)
+                  : []
+                return (
+                  <article className={`pin-card ${result ? (result.pass ? 'is-pass' : 'is-fail') : ''}`} key={pin.id}>
+                    <header className="pin-card-head">
+                      <div className="pin-card-title">
+                        <strong>{pinName(pin, index)}</strong>
+                        <span>
+                          {formatTime(pin.timestamp)} · {formatDuration(pin.durationMs)} · expected {pin.status}
+                        </span>
+                      </div>
+                      <div className="runs-detail-actions">
+                        {result && (
+                          <span
+                            className={`pin-result-badge ${result.skipped ? 'is-skipped' : result.pass ? 'is-pass' : 'is-fail'}`}
+                          >
+                            {result.skipped
+                              ? 'Skipped'
+                              : result.pass
+                                ? `✓ Pass · ${formatMs(result.durationMs)}`
+                                : `✕ Changed · ${formatMs(result.durationMs)}`}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="primary-button small"
+                          onClick={() => void runRecheck([pin])}
+                          disabled={pinBusy !== null}
+                        >
+                          {pinBusy === pin.id ? 'Checking…' : 'Re-check'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost-button small"
+                          onClick={() => onRestore(pin)}
+                        >
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost-button small"
+                          onClick={() => onTogglePin(pin.id)}
+                        >
+                          Unpin
+                        </button>
+                      </div>
+                    </header>
+                    <div className="pin-card-grid">
+                      <div>
+                        <span className="update-section-label">Pinned code</span>
+                        <pre className="runs-code pin-code">
+                          {pin.code.length > 900 ? `${pin.code.slice(0, 900)}\n…` : pin.code}
+                        </pre>
+                      </div>
+                      <div>
+                        <span className="update-section-label">Expected output</span>
+                        <pre className="runs-code pin-code">
+                          {outputText(pin, pin.code) || '(no output)'}
+                        </pre>
+                      </div>
+                    </div>
+                    {result && (
+                      <div className="pin-result">
+                        {result.skipped ? (
+                          <pre className="pin-error">{result.error ?? 'This pin could not be re-checked.'}</pre>
+                        ) : result.pass ? (
+                          <p className="pin-pass-note">
+                            Output and status still match the pinned run ({result.actualStatus}).
+                          </p>
+                        ) : (
+                          <>
+                            <div className="runs-meta">
+                              <span>Expected status: {result.expectedStatus}</span>
+                              <span>Actual status: {result.actualStatus}</span>
+                              {result.error && <span>{result.error}</span>}
+                            </div>
+                            <div className="diff-grid">
+                              <DiffColumn side="old" lines={pinDiff} emptyLabel="(no output)" />
+                              <DiffColumn side="new" lines={pinDiff} emptyLabel="(no output)" />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
     </Modal>

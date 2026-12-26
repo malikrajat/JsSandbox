@@ -181,6 +181,154 @@
           }
         }
 
+        var CUSTOM_INSPECT = typeof Symbol === 'function' ? Symbol.for('jssandbox.inspect') : null
+        var NODE_INSPECT =
+          typeof Symbol === 'function' ? Symbol.for('nodejs.util.inspect.custom') : null
+
+        function inspectTree(rootValue) {
+          var remaining = 220
+          function clipPreview(text) {
+            text = String(text).replace(/\s+/g, ' ').trim()
+            return text.length > 160 ? text.slice(0, 159) + '…' : text
+          }
+          function visit(value, depth, path, ancestors) {
+            if (remaining <= 0) return { kind: 'custom', preview: '…', truncated: true }
+            remaining -= 1
+            if (value === null) return { kind: 'null', preview: 'null' }
+            var type = typeof value
+            if (type === 'undefined') return { kind: 'undefined', preview: 'undefined' }
+            if (type === 'string') return { kind: 'string', preview: clipPreview(quote(value)) }
+            if (type === 'number') return { kind: 'number', preview: Object.is(value, -0) ? '-0' : String(value) }
+            if (type === 'boolean') return { kind: 'boolean', preview: String(value) }
+            if (type === 'bigint') return { kind: 'bigint', preview: String(value) + 'n' }
+            if (type === 'symbol') return { kind: 'symbol', preview: clipPreview(String(value)) }
+            if (type === 'function') {
+              return { kind: 'function', preview: '[Function' + (value.name ? ': ' + value.name : '') + ']' }
+            }
+            if (ancestors.has(value)) {
+              return { kind: 'circular', circular: true, preview: '[Circular → ' + (ancestors.get(value) || 'root') + ']' }
+            }
+            ancestors.set(value, path)
+            try {
+              if (value instanceof Error) {
+                return { kind: 'error', preview: clipPreview((value.name || 'Error') + ': ' + (value.message || '')) }
+              }
+              if (value instanceof Date) return { kind: 'date', preview: String(value) }
+              if (value instanceof RegExp) return { kind: 'regexp', preview: String(value) }
+              if (value instanceof Promise) return { kind: 'promise', preview: 'Promise { <pending> }' }
+              if (typeof Node !== 'undefined' && value instanceof Node) {
+                if (value.nodeType === 1) {
+                  var id = value.id ? '#' + value.id : ''
+                  var classes = value.classList && value.classList.length ? '.' + Array.prototype.slice.call(value.classList).join('.') : ''
+                  return { kind: 'node', preview: '<' + value.tagName.toLowerCase() + id + classes + '>' }
+                }
+                return { kind: 'node', preview: '[' + value.nodeName + ']' }
+              }
+              if (Array.isArray(value)) {
+                if (depth >= 8) return { kind: 'array', preview: 'Array(' + value.length + ')', truncated: true, size: value.length }
+                var arrayEntries = []
+                var arrayLimit = Math.min(value.length, 60)
+                for (var ai = 0; ai < arrayLimit; ai += 1) {
+                  arrayEntries.push({ key: String(ai), value: visit(value[ai], depth + 1, path + '[' + ai + ']', ancestors) })
+                }
+                return { kind: 'array', preview: 'Array(' + value.length + ')', size: value.length, entries: arrayEntries, truncated: value.length > arrayLimit || remaining <= 0 }
+              }
+              if (value instanceof Map) {
+                if (depth >= 8) return { kind: 'map', preview: 'Map(' + value.size + ')', truncated: true, size: value.size }
+                var mapEntries = []
+                var mi = 0
+                value.forEach(function (entryValue, entryKey) {
+                  if (mi >= 60) return
+                  var keyLabel = typeof entryKey === 'string' ? entryKey : (entryKey && typeof entryKey === 'object' ? '[' + ((entryKey.constructor && entryKey.constructor.name) || 'Object') + ']' : String(entryKey))
+                  mapEntries.push({ key: keyLabel, value: visit(entryValue, depth + 1, path + '.get(' + mi + ')', ancestors) })
+                  mi += 1
+                })
+                return { kind: 'map', preview: 'Map(' + value.size + ')', size: value.size, entries: mapEntries, truncated: value.size > mapEntries.length || remaining <= 0 }
+              }
+              if (value instanceof Set) {
+                if (depth >= 8) return { kind: 'set', preview: 'Set(' + value.size + ')', truncated: true, size: value.size }
+                var setEntries = []
+                var si = 0
+                value.forEach(function (entry) {
+                  if (si >= 60) return
+                  setEntries.push({ key: String(si), value: visit(entry, depth + 1, path + '[' + si + ']', ancestors) })
+                  si += 1
+                })
+                return { kind: 'set', preview: 'Set(' + value.size + ')', size: value.size, entries: setEntries, truncated: value.size > setEntries.length || remaining <= 0 }
+              }
+              if (ArrayBuffer.isView(value)) {
+                if (value instanceof DataView) return { kind: 'typedarray', preview: 'DataView(' + value.byteLength + ')', size: value.byteLength }
+                var typedEntries = []
+                var typedLimit = Math.min(value.length, 60)
+                for (var ti = 0; ti < typedLimit; ti += 1) {
+                  typedEntries.push({ key: String(ti), value: visit(value[ti], depth + 1, path + '[' + ti + ']', ancestors) })
+                }
+                return { kind: 'typedarray', preview: ((value.constructor && value.constructor.name) || 'TypedArray') + '(' + value.length + ')', size: value.length, entries: typedEntries, truncated: value.length > typedLimit }
+              }
+              if (value instanceof ArrayBuffer) {
+                return { kind: 'typedarray', preview: 'ArrayBuffer(' + value.byteLength + ')', size: value.byteLength }
+              }
+              var customFormatter = (CUSTOM_INSPECT && value[CUSTOM_INSPECT]) || (NODE_INSPECT && value[NODE_INSPECT])
+              var customPreview
+              if (typeof customFormatter === 'function') {
+                try {
+                  var formatted = customFormatter.call(value, depth, {}, function () { return '' })
+                  if (typeof formatted === 'string') customPreview = clipPreview(formatted)
+                } catch (_customError) {
+                  customPreview = undefined
+                }
+              }
+              var keys = Object.keys(value)
+              var entries = []
+              var limit = Math.min(keys.length, 60)
+              for (var ki = 0; ki < limit; ki += 1) {
+                var key = keys[ki]
+                var entryValue
+                try {
+                  entryValue = value[key]
+                } catch (error) {
+                  entries.push({ key: key, value: { kind: 'custom', preview: '[Thrown: ' + (error && error.message ? error.message : String(error)) + ']' } })
+                  continue
+                }
+                entries.push({ key: key, value: visit(entryValue, depth + 1, path ? path + '.' + key : key, ancestors) })
+              }
+              var name = value.constructor && value.constructor.name && value.constructor.name !== 'Object' ? value.constructor.name : ''
+              return {
+                kind: customPreview !== undefined ? 'custom' : 'object',
+                preview: customPreview !== undefined ? customPreview : (name || 'Object') + (keys.length ? ' { ' + keys.slice(0, 4).join(', ') + (keys.length > 4 ? ', …' : '') + ' }' : ' {}'),
+                entries: entries,
+                truncated: keys.length > limit || remaining <= 0,
+                custom: customPreview !== undefined
+              }
+            } catch (error) {
+              return { kind: 'custom', preview: '[Uninspectable: ' + (error && error.message ? error.message : String(error)) + ']' }
+            } finally {
+              ancestors.delete(value)
+            }
+          }
+          return visit(rootValue, 0, '', new Map())
+        }
+
+        function inspectConsoleArgs(args) {
+          var inspectable = false
+          for (var index = 0; index < args.length; index += 1) {
+            var type = typeof args[index]
+            if (args[index] !== null && (type === 'object' || type === 'function')) {
+              inspectable = true
+              break
+            }
+          }
+          if (!inspectable) return undefined
+          if (args.length === 1) return inspectTree(args[0])
+          return {
+            kind: 'group',
+            preview: args.length + ' arguments',
+            entries: args.map(function (arg, index) {
+              return { key: 'arg ' + index, value: inspectTree(arg) }
+            })
+          }
+        }
+
         function formatArgs(args) {
           var prefix = '  '.repeat(groupDepth)
           return clip(
@@ -304,7 +452,12 @@
         }
 
         function log(level, args) {
-          send({ type: 'console', level: level, text: formatArgs(args) })
+          send({
+            type: 'console',
+            level: level,
+            text: formatArgs(args),
+            inspect: inspectConsoleArgs(args)
+          })
         }
 
         var nativeConsole = window.console || {}
@@ -320,7 +473,12 @@
           log('trace', Array.prototype.slice.call(arguments).concat(stack))
         }
         window.console.dir = function (value) {
-          log('log', [value])
+          send({
+            type: 'console',
+            level: 'log',
+            text: describe(value, 0, new WeakSet(), false),
+            inspect: inspectTree(value)
+          })
         }
         window.console.table = function (value, properties) {
           log('log', [formatTable(value, properties)])
@@ -473,6 +631,287 @@
           installStorageFallback()
         }
 
+        var labTests = []
+        var labBenches = []
+        var labSuite = undefined
+        var labLineFilter = 0
+        var labCounter = 0
+
+        function labLineFrom(value) {
+          var numeric = typeof value === 'number' ? value : Number(value)
+          return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : undefined
+        }
+
+        function captureLabLine() {
+          var stack = new Error().stack || ''
+          var match = stack.match(/snippet\.(?:tsx?|jsx?):(\d+):\d+/)
+          return match ? Number(match[1]) : undefined
+        }
+
+        function labInspect(value) {
+          var text = describe(value, 0, new WeakSet(), true)
+          return text.length > 240 ? text.slice(0, 239) + '…' : text
+        }
+
+        function labDeepEqual(left, right, seen) {
+          if (Object.is(left, right)) return true
+          if (typeof left !== typeof right || left === null || right === null) return false
+          if (typeof left !== 'object') return false
+          if (left instanceof Date && right instanceof Date) return left.getTime() === right.getTime()
+          if (left instanceof RegExp && right instanceof RegExp) return String(left) === String(right)
+          if (!seen) seen = new WeakMap()
+          if (seen.get(left) === right) return true
+          seen.set(left, right)
+          if (Array.isArray(left) !== Array.isArray(right)) return false
+          if (left instanceof Map && right instanceof Map) {
+            if (left.size !== right.size) return false
+            var mapLeft = Array.from(left.entries())
+            var mapRight = Array.from(right.entries())
+            for (var mi = 0; mi < mapLeft.length; mi += 1) {
+              if (!labDeepEqual(mapLeft[mi][0], mapRight[mi][0], seen) || !labDeepEqual(mapLeft[mi][1], mapRight[mi][1], seen)) return false
+            }
+            return true
+          }
+          if (left instanceof Set && right instanceof Set) {
+            if (left.size !== right.size) return false
+            var setLeft = Array.from(left.values())
+            var setRight = Array.from(right.values())
+            for (var si = 0; si < setLeft.length; si += 1) {
+              if (!labDeepEqual(setLeft[si], setRight[si], seen)) return false
+            }
+            return true
+          }
+          if (ArrayBuffer.isView(left) && ArrayBuffer.isView(right)) {
+            if (left.constructor !== right.constructor || left.length !== right.length) return false
+            for (var ti = 0; ti < left.length; ti += 1) if (!Object.is(left[ti], right[ti])) return false
+            return true
+          }
+          if (Array.isArray(left)) {
+            if (left.length !== right.length) return false
+            for (var ai = 0; ai < left.length; ai += 1) if (!labDeepEqual(left[ai], right[ai], seen)) return false
+            return true
+          }
+          var leftKeys = Object.keys(left)
+          var rightKeys = Object.keys(right)
+          if (leftKeys.length !== rightKeys.length) return false
+          for (var ki = 0; ki < leftKeys.length; ki += 1) {
+            var key = leftKeys[ki]
+            if (!Object.prototype.hasOwnProperty.call(right, key)) return false
+            if (!labDeepEqual(left[key], right[key], seen)) return false
+          }
+          return true
+        }
+
+        function labMatchers(actual, negate) {
+          function check(passed, phrase, expectedText) {
+            if (negate ? passed : !passed) {
+              var actualText = labInspect(actual)
+              var error = new Error('Expected ' + actualText + ' ' + (negate ? 'not ' : '') + phrase)
+              error.name = 'ExpectationError'
+              error.expected = expectedText || phrase
+              error.actual = actualText
+              throw error
+            }
+          }
+          function matchesError(error, expected) {
+            var message = error && error.name && error.message ? error.name + ': ' + error.message : String(error)
+            if (expected instanceof RegExp) return expected.test(message)
+            if (typeof expected === 'string') return message.indexOf(expected) !== -1
+            return error === expected
+          }
+          return {
+            toBe: function (expected) { check(Object.is(actual, expected), 'to be ' + labInspect(expected), labInspect(expected)) },
+            toEqual: function (expected) { check(labDeepEqual(actual, expected), 'to equal ' + labInspect(expected), labInspect(expected)) },
+            toBeTruthy: function () { check(!!actual, 'to be truthy') },
+            toBeFalsy: function () { check(!actual, 'to be falsy') },
+            toBeNull: function () { check(actual === null, 'to be null') },
+            toBeUndefined: function () { check(actual === undefined, 'to be undefined') },
+            toBeDefined: function () { check(actual !== undefined, 'to be defined') },
+            toContain: function (item) {
+              var passed = false
+              if (typeof actual === 'string') passed = actual.indexOf(String(item)) !== -1
+              else if (Array.isArray(actual)) passed = actual.indexOf(item) !== -1
+              else if (actual instanceof Set) passed = actual.has(item)
+              else if (actual instanceof Map) passed = actual.has(item)
+              check(passed, 'to contain ' + labInspect(item), labInspect(item))
+            },
+            toHaveLength: function (length) {
+              var size = actual == null ? undefined : (actual.length !== undefined ? actual.length : actual.size)
+              check(size === length, 'to have length ' + length, String(length))
+            },
+            toMatch: function (pattern) {
+              var regex = pattern instanceof RegExp ? pattern : new RegExp(pattern)
+              check(regex.test(String(actual)), 'to match ' + String(pattern), String(pattern))
+            },
+            toBeGreaterThan: function (expected) { check(Number(actual) > expected, 'to be greater than ' + expected, String(expected)) },
+            toBeGreaterThanOrEqual: function (expected) { check(Number(actual) >= expected, 'to be greater than or equal to ' + expected, String(expected)) },
+            toBeLessThan: function (expected) { check(Number(actual) < expected, 'to be less than ' + expected, String(expected)) },
+            toBeLessThanOrEqual: function (expected) { check(Number(actual) <= expected, 'to be less than or equal to ' + expected, String(expected)) },
+            toBeCloseTo: function (expected, precision) {
+              if (precision === undefined) precision = 2
+              check(Math.abs(Number(actual) - expected) < Math.pow(10, -precision) / 2, 'to be close to ' + expected, String(expected))
+            },
+            toThrow: function (expected) {
+              if (typeof actual !== 'function') {
+                throw new Error('Expected ' + labInspect(actual) + ' to be a function that throws')
+              }
+              var threw = false
+              var caught
+              try { actual() } catch (reason) { threw = true; caught = reason }
+              if (expected !== undefined) {
+                if (negate) {
+                  if (threw && matchesError(caught, expected)) {
+                    throw new Error('Expected function not to throw matching ' + labInspect(expected))
+                  }
+                  return
+                }
+                if (!threw) throw new Error('Expected function to throw ' + labInspect(expected))
+                if (!matchesError(caught, expected)) throw new Error('Expected function to throw ' + labInspect(expected) + ', but it threw ' + labInspect(caught))
+                return
+              }
+              check(threw, 'to throw', 'no error')
+            }
+          }
+        }
+
+        function labExpect(actual) {
+          var positive = labMatchers(actual, false)
+          positive.not = labMatchers(actual, true)
+          return positive
+        }
+
+        function registerLabTest(lineValue, name, fn) {
+          var line = labLineFrom(lineValue) || captureLabLine()
+          if (labLineFilter > 0 && line !== undefined && line !== labLineFilter) return
+          if (typeof fn !== 'function') {
+            labTests.push({ name: String(name), suite: labSuite, line: line, fn: function () { throw new Error('test requires a callback function.') } })
+            return
+          }
+          labTests.push({ name: String(name), suite: labSuite, line: line, fn: fn })
+        }
+
+        function registerLabBench(lineValue, name, fn, options) {
+          var line = labLineFrom(lineValue) || captureLabLine()
+          if (labLineFilter > 0 && line !== undefined && line !== labLineFilter) return
+          if (typeof fn !== 'function') {
+            labBenches.push({ name: String(name), line: line, options: options, fn: function () { throw new Error('bench requires a callback function.') } })
+            return
+          }
+          labBenches.push({ name: String(name), line: line, options: options, fn: fn })
+        }
+
+        function installLabGlobals() {
+          window.__JSSANDBOX_TEST__ = function (line) {
+            return function (name, fn) { registerLabTest(line, name, fn) }
+          }
+          window.__JSSANDBOX_BENCH__ = function (line) {
+            return function (name, fn, options) { registerLabBench(line, name, fn, options) }
+          }
+          var fallbackTest = function (name, fn) { registerLabTest(undefined, name, fn) }
+          fallbackTest.skip = function () {}
+          window.test = fallbackTest
+          window.it = fallbackTest
+          window.bench = function (name, fn, options) { registerLabBench(undefined, name, fn, options) }
+          window.expect = labExpect
+          window.describe = function (name, fn) {
+            var previous = labSuite
+            labSuite = previous ? previous + ' › ' + String(name) : String(name)
+            try { if (typeof fn === 'function') fn() } finally { labSuite = previous }
+          }
+        }
+
+        function labPercentile(sorted, fraction) {
+          if (sorted.length === 0) return 0
+          var index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1))
+          return sorted[index]
+        }
+
+        async function runLabBench(entry) {
+          var options = entry.options || {}
+          var warmupMs = Math.max(0, Number(options.warmup === undefined ? 20 : options.warmup))
+          var timeMs = Math.max(1, Number(options.time === undefined ? 100 : options.time))
+          var target = typeof options.iterations === 'number' && options.iterations > 0 ? Math.min(1000000, Math.round(options.iterations)) : 0
+          var record = { kind: 'bench', id: 'bench-' + (++labCounter), name: entry.name, line: entry.line }
+          try {
+            var warmupIterations = 0
+            var warmStart = performance.now()
+            while (warmupIterations < 10000) {
+              await entry.fn()
+              warmupIterations += 1
+              if (target > 0) {
+                if (warmupIterations >= Math.min(10, Math.max(1, Math.floor(target / 10)))) break
+              } else if (performance.now() - warmStart >= warmupMs) break
+            }
+            var samples = []
+            var memoryBefore = performance.memory && typeof performance.memory.usedJSHeapSize === 'number' ? performance.memory.usedJSHeapSize : undefined
+            var measureStart = performance.now()
+            var iterations = 0
+            var maxIterations = target > 0 ? target : 100000
+            while (iterations < maxIterations) {
+              var started = performance.now()
+              await entry.fn()
+              samples.push(performance.now() - started)
+              iterations += 1
+              if (target === 0 && performance.now() - measureStart >= timeMs) break
+            }
+            var totalMs = performance.now() - measureStart
+            var memoryAfter = performance.memory && typeof performance.memory.usedJSHeapSize === 'number' ? performance.memory.usedJSHeapSize : undefined
+            var sorted = samples.slice().sort(function (a, b) { return a - b })
+            var sum = samples.reduce(function (total, value) { return total + value }, 0)
+            record.iterations = iterations
+            record.warmupIterations = warmupIterations
+            record.totalMs = totalMs
+            record.opsPerSec = totalMs > 0 ? iterations / (totalMs / 1000) : 0
+            record.meanMs = iterations > 0 ? sum / iterations : 0
+            record.p50Ms = labPercentile(sorted, 0.5)
+            record.p95Ms = labPercentile(sorted, 0.95)
+            record.minMs = sorted.length ? sorted[0] : 0
+            record.maxMs = sorted.length ? sorted[sorted.length - 1] : 0
+            if (memoryBefore !== undefined && memoryAfter !== undefined) record.memoryBytes = Math.max(0, memoryAfter - memoryBefore)
+            return record
+          } catch (error) {
+            record.iterations = 0
+            record.warmupIterations = 0
+            record.totalMs = 0
+            record.opsPerSec = 0
+            record.meanMs = 0
+            record.p50Ms = 0
+            record.p95Ms = 0
+            record.minMs = 0
+            record.maxMs = 0
+            record.error = error && error.name && error.message ? error.name + ': ' + error.message : String(error)
+            return record
+          }
+        }
+
+        async function runLabHarness() {
+          for (var ti = 0; ti < labTests.length; ti += 1) {
+            var entry = labTests[ti]
+            var started = performance.now()
+            var record = { kind: 'test', id: 'test-' + (++labCounter), name: entry.name, status: 'passed', durationMs: 0, line: entry.line }
+            if (entry.suite) record.suite = entry.suite
+            try {
+              await entry.fn()
+            } catch (error) {
+              record.status = 'failed'
+              if (error && error.name === 'ExpectationError') {
+                record.error = error.message
+                record.expected = error.expected
+                record.actual = error.actual
+              } else if (error && error.name && error.message) {
+                record.error = error.name + ': ' + error.message
+              } else {
+                record.error = String(error)
+              }
+            }
+            record.durationMs = Math.max(0, performance.now() - started)
+            send({ type: 'lab', record: record })
+          }
+          for (var bi = 0; bi < labBenches.length; bi += 1) {
+            send({ type: 'lab', record: await runLabBench(labBenches[bi]) })
+          }
+        }
+
         window.addEventListener('message', async function (event) {
           var data = event.data
           if (!data || data.__jssandbox !== true || data.type !== 'run') return
@@ -483,13 +922,20 @@
           document.body.removeAttribute('style')
           document.documentElement.removeAttribute('style')
           installEnv(data.env)
+          labTests = []
+          labBenches = []
+          labSuite = undefined
+          labCounter = 0
+          labLineFilter = labLineFrom(data.labLine) || 0
+          installLabGlobals()
           var showUndefined = data.showUndefined === true
           window.__JSSANDBOX_RESULT__ = function (line, value) {
             if (value !== undefined || showUndefined) {
               send({
                 type: 'result',
                 text: clip(describe(value, 0, new WeakSet(), true)),
-                line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
+                line: typeof line === 'number' && Number.isFinite(line) ? line : undefined,
+                inspect: inspectConsoleArgs([value])
               })
             }
             return value
@@ -499,7 +945,8 @@
               type: 'console',
               level: 'log',
               text: clip(describe(value, 0, new WeakSet(), false)),
-              line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
+              line: typeof line === 'number' && Number.isFinite(line) ? line : undefined,
+              inspect: inspectConsoleArgs([value])
             })
             return value
           }
@@ -547,6 +994,7 @@
               URL.revokeObjectURL(url)
             }
 
+            await runLabHarness()
             send({ type: 'finished', durationMs: performance.now() - started })
           } catch (error) {
             send({

@@ -220,6 +220,37 @@ export function useTabs(defaults: TabDefaults) {
     [addTab]
   )
 
+  /** Replaces the workspace tabs, e.g. after restoring a .jssandbox snapshot. */
+  const restoreTabs = useCallback(
+    (
+      inputs: Array<{
+        name: string
+        code: string
+        language: Language
+        runtime: Runtime
+        preview?: boolean
+      }>,
+      activeIndex = 0
+    ) => {
+      const tabs = inputs.map((input) => {
+        const runtime = isRuntime(input.runtime) ? input.runtime : 'node'
+        return normalizeTab({
+          ...input,
+          id: newId(),
+          name: input.name,
+          runtime,
+          preview: input.preview ?? runtime !== 'node'
+        })
+      }).filter((tab): tab is Tab => tab !== null)
+      if (tabs.length === 0) return
+      const index = Math.max(0, Math.min(tabs.length - 1, Math.round(activeIndex) || 0))
+      closedTabsRef.current = []
+      setClosedCount(0)
+      setState({ tabs, activeId: tabs[index].id })
+    },
+    []
+  )
+
   return {
     tabs: state.tabs,
     activeId: state.activeId,
@@ -232,6 +263,7 @@ export function useTabs(defaults: TabDefaults) {
     reopenClosedTab,
     canReopenTab: closedCount > 0,
     renameTab,
-    openSnippet
+    openSnippet,
+    restoreTabs
   }
 }

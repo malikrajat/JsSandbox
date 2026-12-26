@@ -60,7 +60,29 @@ function normalizeRun(value: unknown): RunRecord | null {
           .slice(0, 500)
       : [],
     pinned: raw.pinned === true,
-    packageHash: typeof raw.packageHash === 'string' ? raw.packageHash : undefined
+    packageHash: typeof raw.packageHash === 'string' ? raw.packageHash : undefined,
+    tests: Array.isArray(raw.tests)
+      ? raw.tests
+          .filter((entry): entry is NonNullable<RunRecord['tests']>[number] => {
+            if (!entry || typeof entry !== 'object') return false
+            const record = entry as { kind?: unknown; name?: unknown; status?: unknown }
+            return (
+              record.kind === 'test' &&
+              typeof record.name === 'string' &&
+              (record.status === 'passed' || record.status === 'failed')
+            )
+          })
+          .slice(0, 500)
+      : undefined,
+    benches: Array.isArray(raw.benches)
+      ? raw.benches
+          .filter((entry): entry is NonNullable<RunRecord['benches']>[number] => {
+            if (!entry || typeof entry !== 'object') return false
+            const record = entry as { kind?: unknown; name?: unknown }
+            return record.kind === 'bench' && typeof record.name === 'string'
+          })
+          .slice(0, 200)
+      : undefined
   }
 }
 

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { Language, PackageInfo, Runtime, UpdateCheckResult } from '../../../shared/types'
-import type { AiConfig, EditorSettings, EnvVar, ThemeId, ThemeMode } from '../types'
+import type { AiConfig, EditorSettings, EnvProfile, EnvVar, ThemeId, ThemeMode } from '../types'
 import { DEFAULT_SETTINGS, FONT_OPTIONS, THEMES, isLightTheme } from '../types'
 import { AiSettingsPanel } from './AiSettingsPanel'
 import { Modal } from './Modal'
 import { PackagesPanel } from './PackagesPanel'
 import { Toggle } from './Toggle'
 import {
+  DownloadIcon,
   FormatIcon,
   KeyIcon,
   PackageIcon,
@@ -27,12 +28,15 @@ export type SettingsSection =
   | 'packages'
   | 'environment'
   | 'advanced'
+  | 'data'
 
 interface SettingsDialogProps {
   open: boolean
   initialSection?: SettingsSection
   settings: EditorSettings
   envVars: EnvVar[]
+  envProfiles: EnvProfile[]
+  activeProfileId: string
   aiConfig: AiConfig
   hasAiKey: boolean
   effectiveTheme: ThemeId
@@ -43,6 +47,12 @@ interface SettingsDialogProps {
   onAddEnv: () => void
   onUpdateEnv: (id: string, patch: Partial<EnvVar>) => void
   onRemoveEnv: (id: string) => void
+  onSelectProfile: (id: string) => void
+  onAddProfile: () => void
+  onUpdateProfile: (id: string, patch: Partial<Pick<EnvProfile, 'name' | 'baseUrl'>>) => void
+  onRemoveProfile: (id: string) => void
+  onExportData?: () => void
+  onImportData?: () => void
   onAiConfigChange: (patch: Partial<AiConfig>) => void
   onAiKeyStatusChange: (hasKey: boolean) => void
   onPackagesChanged?: (packages: PackageInfo[]) => void
@@ -61,8 +71,9 @@ const NAV: Array<{
   { id: 'appearance', label: 'Appearance', description: 'Theme, font and bars', icon: TextIcon },
   { id: 'ai', label: 'AI', description: 'Bring your own key', icon: SparkIcon },
   { id: 'packages', label: 'NPM', description: 'Packages and .npmrc', icon: PackageIcon },
-  { id: 'environment', label: 'Environment', description: 'Environment variables', icon: KeyIcon },
-  { id: 'advanced', label: 'Advanced', description: 'Protection and updates', icon: SlidersIcon }
+  { id: 'environment', label: 'Environment', description: 'Profiles and variables', icon: KeyIcon },
+  { id: 'advanced', label: 'Advanced', description: 'Protection and updates', icon: SlidersIcon },
+  { id: 'data', label: 'Data', description: 'Export and import everything', icon: DownloadIcon }
 ]
 
 const VALID_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -102,6 +113,8 @@ export function SettingsDialog({
   initialSection = 'general',
   settings,
   envVars,
+  envProfiles,
+  activeProfileId,
   aiConfig,
   hasAiKey,
   effectiveTheme,
@@ -112,6 +125,12 @@ export function SettingsDialog({
   onAddEnv,
   onUpdateEnv,
   onRemoveEnv,
+  onSelectProfile,
+  onAddProfile,
+  onUpdateProfile,
+  onRemoveProfile,
+  onExportData,
+  onImportData,
   onAiConfigChange,
   onAiKeyStatusChange,
   onPackagesChanged,
@@ -661,9 +680,10 @@ export function SettingsDialog({
             <div className="settings-section">
               <div className="settings-section-head">
                 <div>
-                  <h3>Environment variables</h3>
+                  <h3>Environment profiles</h3>
                   <p>
-                    Passed to Node.js snippets as <code>process.env</code> and exposed to the
+                    Keep separate variable sets for dev, staging and production. The active
+                    profile is passed to runs as <code>process.env</code> and exposed to the
                     Browser preview too.
                   </p>
                 </div>
@@ -672,13 +692,85 @@ export function SettingsDialog({
                 </button>
               </div>
 
+              {(() => {
+                const activeProfile =
+                  envProfiles.find((profile) => profile.id === activeProfileId) ?? envProfiles[0]
+                if (!activeProfile) return null
+                return (
+                  <>
+                    <div className="env-profile-bar">
+                      <label className="field env-profile-select">
+                        <span>Active profile (used for the next run)</span>
+                        <select
+                          className="text-input"
+                          value={activeProfile.id}
+                          onChange={(event) => onSelectProfile(event.target.value)}
+                          aria-label="Active environment profile"
+                        >
+                          {envProfiles.map((profile) => (
+                            <option key={profile.id} value={profile.id}>
+                              {profile.name || 'Untitled profile'} ({profile.vars.length})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field env-profile-name">
+                        <span>Profile name</span>
+                        <input
+                          className="text-input"
+                          value={activeProfile.name}
+                          onChange={(event) =>
+                            onUpdateProfile(activeProfile.id, { name: event.target.value })
+                          }
+                          placeholder="Staging"
+                          maxLength={80}
+                        />
+                      </label>
+                      <button type="button" className="ghost-button small" onClick={onAddProfile}>
+                        Add profile
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-button small danger"
+                        onClick={() => onRemoveProfile(activeProfile.id)}
+                        disabled={envProfiles.length <= 1}
+                        title={
+                          envProfiles.length <= 1
+                            ? 'Keep at least one environment profile'
+                            : 'Delete this profile'
+                        }
+                      >
+                        Delete profile
+                      </button>
+                    </div>
+                    <label className="field env-profile-url">
+                      <span>Base URL</span>
+                      <input
+                        className="text-input mono"
+                        value={activeProfile.baseUrl}
+                        onChange={(event) =>
+                          onUpdateProfile(activeProfile.id, { baseUrl: event.target.value })
+                        }
+                        placeholder="https://staging.api.example.com"
+                        spellCheck={false}
+                        autoComplete="off"
+                      />
+                      <small className="settings-note">
+                        Exposed as <code>API_BASE_URL</code> for this profile unless a variable
+                        with that key is defined below.
+                      </small>
+                    </label>
+                  </>
+                )
+              })()}
+
               {envVars.length === 0 ? (
                 <div className="env-empty">
                   <KeyIcon />
-                  <h4>No variables yet</h4>
+                  <h4>No variables in this profile</h4>
                   <p>
-                    Add things like <code>API_URL</code> or <code>NODE_ENV</code>. Values are
-                    stored locally on this machine.
+                    Add things like <code>API_URL</code> or <code>NODE_ENV</code>. Each profile
+                    keeps its own set, stored locally on this machine.
                   </p>
                 </div>
               ) : (
@@ -694,6 +786,7 @@ export function SettingsDialog({
                             onChange={(event) =>
                               onUpdateEnv(entry.id, { enabled: event.target.checked })
                             }
+                            aria-label={`Enable ${entry.key || 'variable'}`}
                           />
                         </label>
                         <div className="env-fields">
@@ -703,6 +796,7 @@ export function SettingsDialog({
                             onChange={(event) => onUpdateEnv(entry.id, { key: event.target.value })}
                             placeholder="KEY"
                             spellCheck={false}
+                            aria-label="Environment variable key"
                           />
                           <input
                             className="text-input mono"
@@ -712,6 +806,7 @@ export function SettingsDialog({
                             placeholder={entry.secret ? 'secret value' : 'value'}
                             spellCheck={false}
                             autoComplete="off"
+                            aria-label={`Value for ${entry.key || 'environment variable'}`}
                           />
                         </div>
                         <label
@@ -732,6 +827,7 @@ export function SettingsDialog({
                           className="icon-button subtle"
                           onClick={() => onRemoveEnv(entry.id)}
                           title="Remove variable"
+                          aria-label="Remove environment variable"
                         >
                           <TrashIcon />
                         </button>
@@ -751,7 +847,8 @@ export function SettingsDialog({
                 Disabled or invalid keys are skipped. Reserved system and runner variables
                 cannot be overridden. Values are stored locally and not encrypted. Values marked
                 Secret are masked in the UI and redacted from logs, run history and bug
-                capsules; standalone HTML exports omit environment values.
+                capsules; standalone HTML exports omit environment values. Only the active
+                profile is sent to a run; switch profiles before running.
               </p>
             </div>
           )}
@@ -833,6 +930,59 @@ export function SettingsDialog({
                 Releases without a published checksum open in your browser instead of running
                 automatically. Skip a version to stop its prompt, or use “Remind me later” to
                 suppress the prompt for 24 hours.
+              </p>
+            </div>
+          )}
+
+          {section === 'data' && (
+            <div className="settings-section">
+              <SectionHead
+                title="Data & backup"
+                description="Everything JsSandbox stores locally, in one restorable archive."
+              />
+              <div className="data-backup-grid">
+                <div className="data-backup-card">
+                  <DownloadIcon />
+                  <div>
+                    <h4>Export all data</h4>
+                    <p>
+                      Save tabs, snippets, environment profiles, run history, regression pins,
+                      snapshots, benchmark baselines, settings and recent files as one JSON
+                      archive.
+                    </p>
+                    <button
+                      type="button"
+                      className="primary-button small"
+                      onClick={onExportData}
+                      disabled={!onExportData}
+                    >
+                      Export backup…
+                    </button>
+                  </div>
+                </div>
+                <div className="data-backup-card">
+                  <KeyIcon />
+                  <div>
+                    <h4>Import backup</h4>
+                    <p>
+                      Restore an archive created by JsSandbox. Existing local data is replaced
+                      after you confirm the summary, then the app reloads.
+                    </p>
+                    <button
+                      type="button"
+                      className="ghost-button small"
+                      onClick={onImportData}
+                      disabled={!onImportData}
+                    >
+                      Import backup…
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p className="settings-note">
+                The archive is plain JSON and can contain sensitive local values such as
+                non-secret environment variables and npmrc contents. Store it somewhere safe.
+                AI provider API keys live in the operating-system keychain and are not included.
               </p>
             </div>
           )}

@@ -51,6 +51,25 @@ test('compiles JavaScript and TypeScript snippets', async () => {
   assert.match(typescript.code, /answer/)
 })
 
+test('rewrites test() and bench() calls with their source line numbers', async () => {
+  const source = [
+    "test('adds numbers', () => {",
+    '  expect(1 + 1).toBe(2)',
+    '})',
+    "bench('loop', () => {",
+    '  return 1',
+    '})',
+    "describe('suite', () => {",
+    "  it('works', () => expect(true).toBe(true))",
+    '})'
+  ].join('\n')
+  const result = await compileSnippet(source, 'javascript', root, { runtime: 'node' })
+  assert.equal(result.ok, true)
+  assert.match(result.code, /__JSSANDBOX_TEST__\?\.\(1, test\)/)
+  assert.match(result.code, /__JSSANDBOX_BENCH__\?\.\(4, bench\)/)
+  assert.match(result.code, /__JSSANDBOX_TEST__\?\.\(8, it\)/)
+})
+
 test('compiles JSX when React is resolvable', async () => {
   const result = await compileSnippet(
     "const element = <div>hello</div>\nelement.type",

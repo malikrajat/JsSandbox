@@ -1,19 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Runtime } from '../../../shared/types'
+import type { LabBenchResult, LabTestResult, Runtime } from '../../../shared/types'
 import type { ConsoleEntry, TimelineEntry } from '../types'
 import { RUNTIME_LABELS } from '../types'
+import type { SnapshotComparisonStatus } from '../lib/snapshot'
+import { ErrorExplainerCard } from './ErrorExplainerCard'
+import { LabPanel, type LabPanelProps } from './LabPanel'
+import { ValueInspector } from './ValueInspector'
 import { SparkIcon, TerminalIcon } from './icons'
+
+export type ConsoleView = 'console' | 'timeline' | 'tests' | 'bench'
+export type SnapshotBadgeStatus = SnapshotComparisonStatus | 'pending'
 
 interface ConsolePaneProps {
   entries: ConsoleEntry[]
   timeline: TimelineEntry[]
+  tests: LabTestResult[]
+  benches: LabBenchResult[]
+  view: ConsoleView
+  onViewChange: (view: ConsoleView) => void
   isMac: boolean
   running: boolean
   runtime: Runtime
-  timelineView: boolean
-  onToggleTimeline: () => void
+  code: string
+  snapshotStatus: SnapshotBadgeStatus
+  onOpenSnapshots: () => void
+  onCopyRunMarkdown: () => void
+  lab: Omit<LabPanelProps, 'mode' | 'tests' | 'benches' | 'running'>
   onJumpToLine?: (line: number) => void
   onRemoveEntries?: (ids: number[]) => void
+  onTrySuggestion: (code: string) => void
+  onOpenDocs: (url: string) => void
 }
 
 const GUTTER: Record<ConsoleEntry['kind'], string> = {
@@ -42,16 +58,32 @@ interface DisplayGroup {
   ids: number[]
 }
 
+const SNAPSHOT_LABEL: Record<SnapshotBadgeStatus, string> = {
+  missing: 'Save snapshot',
+  pending: 'Run to snapshot',
+  match: 'Snapshot ✓',
+  changed: 'Snapshot changed'
+}
+
 export function ConsolePane({
   entries,
   timeline,
+  tests,
+  benches,
+  view,
+  onViewChange,
   isMac,
   running,
   runtime,
-  timelineView,
-  onToggleTimeline,
+  code,
+  snapshotStatus,
+  onOpenSnapshots,
+  onCopyRunMarkdown,
+  lab,
   onJumpToLine,
-  onRemoveEntries
+  onRemoveEntries,
+  onTrySuggestion,
+  onOpenDocs
 }: ConsolePaneProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
@@ -61,14 +93,15 @@ export function ConsolePane({
   const [useRegex, setUseRegex] = useState(false)
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('all')
   const [groupRepeated, setGroupRepeated] = useState(false)
+  const [explainedId, setExplainedId] = useState<number | null>(null)
 
   useEffect(() => {
     const element = scrollRef.current
     if (!element) return
-    if (stickToBottom.current) {
+    if (stickToBottom.current && view === 'console') {
       element.scrollTop = element.scrollHeight
     }
-  }, [entries, timelineView])
+  }, [entries, view])
 
   useEffect(() => {
     if (entries.length === 0) {
@@ -76,6 +109,12 @@ export function ConsolePane({
       if (scrollRef.current) scrollRef.current.scrollTop = 0
     }
   }, [entries.length])
+
+  useEffect(() => {
+    if (explainedId !== null && !entries.some((entry) => entry.id === explainedId && entry.kind === 'error')) {
+      setExplainedId(null)
+    }
+  }, [entries, explainedId])
 
   const handleScroll = () => {
     const element = scrollRef.current
@@ -156,83 +195,133 @@ export function ConsolePane({
   const renderEntry = (
     entry: ConsoleEntry,
     options?: { count?: number; ids?: number[]; pinnedEntry?: boolean }
-  ) => (
-    <div className={`entry entry-${entry.kind}`} key={entry.id}>
-      <span className="entry-gutter" aria-hidden="true">
-        {GUTTER[entry.kind]}
-      </span>
-      <div className="entry-content">
-        {entry.title && <div className="entry-title">{entry.title}</div>}
-        <pre className="entry-text">{entry.text}</pre>
-      </div>
-      {options?.count && options.count > 1 && (
-        <span className="entry-repeat" title={`Repeated ${options.count} times`}>
-          ×{options.count}
+  ) => {
+    const explained = explainedId === entry.id
+    return (
+      <div className={`entry entry-${entry.kind}`} key={entry.id}>
+        <span className="entry-gutter" aria-hidden="true">
+          {GUTTER[entry.kind]}
         </span>
-      )}
-      {entry.line !== undefined && (
+        <div className="entry-content">
+          {entry.title && <div className="entry-title">{entry.title}</div>}
+          {entry.inspect ? (
+            <ValueInspector root={entry.inspect} />
+          ) : (
+            <pre className="entry-text">{entry.text}</pre>
+          )}
+          {entry.kind === 'error' && (
+            <div className="entry-error-tools">
+              <button
+                type="button"
+                className="link-button entry-explain-button"
+                aria-expanded={explained}
+                onClick={() => setExplainedId(explained ? null : entry.id)}
+              >
+                {explained ? 'Hide error explanation' : 'Explain this error'}
+              </button>
+            </div>
+          )}
+          {entry.kind === 'error' && explained && (
+            <ErrorExplainerCard
+              text={`${entry.title ? `${entry.title}\n` : ''}${entry.text}`}
+              runtime={runtime}
+              code={code}
+              onTrySuggestion={onTrySuggestion}
+              onOpenDocs={onOpenDocs}
+            />
+          )}
+        </div>
+        {options?.count && options.count > 1 && (
+          <span className="entry-repeat" title={`Repeated ${options.count} times`}>
+            ×{options.count}
+          </span>
+        )}
+        {entry.line !== undefined && (
+          <button
+            type="button"
+            className="entry-line"
+            title={`Go to line ${entry.line}`}
+            onClick={() => onJumpToLine?.(entry.line!)}
+          >
+            L{entry.line}
+          </button>
+        )}
         <button
           type="button"
-          className="entry-line"
-          title={`Go to line ${entry.line}`}
-          onClick={() => onJumpToLine?.(entry.line!)}
+          className={`entry-action ${options?.pinnedEntry ? 'is-pinned' : ''}`}
+          onClick={() => togglePin(entry)}
+          title={options?.pinnedEntry ? 'Unpin entry' : 'Pin entry'}
         >
-          L{entry.line}
+          {options?.pinnedEntry ? '★' : '☆'}
         </button>
-      )}
-      <button
-        type="button"
-        className={`entry-action ${options?.pinnedEntry ? 'is-pinned' : ''}`}
-        onClick={() => togglePin(entry)}
-        title={options?.pinnedEntry ? 'Unpin entry' : 'Pin entry'}
-      >
-        {options?.pinnedEntry ? '★' : '☆'}
-      </button>
-      {options?.ids && options.ids.length > 1 && onRemoveEntries && (
+        {options?.ids && options.ids.length > 1 && onRemoveEntries && (
+          <button
+            type="button"
+            className="entry-action"
+            onClick={() => onRemoveEntries(options.ids ?? [])}
+            title="Clear this group"
+          >
+            Clear
+          </button>
+        )}
         <button
           type="button"
-          className="entry-action"
-          onClick={() => onRemoveEntries(options.ids ?? [])}
-          title="Clear this group"
+          className="copy-button"
+          onClick={() => void copyEntry(entry)}
+          title="Copy this output"
         >
-          Clear
+          {copiedId === entry.id ? 'Copied' : 'Copy'}
         </button>
-      )}
-      <button
-        type="button"
-        className="copy-button"
-        onClick={() => void copyEntry(entry)}
-        title="Copy this output"
-      >
-        {copiedId === entry.id ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  )
+      </div>
+    )
+  }
+
+  const testCount = tests.length
+  const benchCount = benches.length
 
   return (
     <div className="console-shell">
       <div className="console-toolbar">
-        <div className="console-toolbar-group">
+        <div className="console-toolbar-group" role="tablist" aria-label="Output views">
           <button
             type="button"
-            className={`console-tab ${!timelineView ? 'is-active' : ''}`}
-            onClick={() => {
-              if (timelineView) onToggleTimeline()
-            }}
+            role="tab"
+            aria-selected={view === 'console'}
+            className={`console-tab ${view === 'console' ? 'is-active' : ''}`}
+            onClick={() => onViewChange('console')}
           >
             Console
           </button>
           <button
             type="button"
-            className={`console-tab ${timelineView ? 'is-active' : ''}`}
-            onClick={() => {
-              if (!timelineView) onToggleTimeline()
-            }}
+            role="tab"
+            aria-selected={view === 'timeline'}
+            className={`console-tab ${view === 'timeline' ? 'is-active' : ''}`}
+            onClick={() => onViewChange('timeline')}
           >
             Timeline {timeline.length > 0 ? `(${timeline.length})` : ''}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'tests'}
+            className={`console-tab ${view === 'tests' ? 'is-active' : ''}`}
+            onClick={() => onViewChange('tests')}
+          >
+            Tests {testCount > 0 ? `(${testCount})` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'bench'}
+            className={`console-tab ${view === 'bench' ? 'is-active' : ''}`}
+            onClick={() => onViewChange('bench')}
+          >
+            Bench {benchCount > 0 ? `(${benchCount})` : ''}
+          </button>
         </div>
-        {!timelineView && (
+
+        {view === 'console' && (
           <>
             <div className="console-search">
               <input
@@ -274,95 +363,125 @@ export function ConsolePane({
             </button>
           </>
         )}
+
+        <button
+          type="button"
+          className={`snapshot-chip is-${snapshotStatus}`}
+          onClick={onOpenSnapshots}
+          title="Open output snapshots for this tab"
+        >
+          {SNAPSHOT_LABEL[snapshotStatus]}
+        </button>
+        <button
+          type="button"
+          className="ghost-button tiny console-copy-md"
+          onClick={onCopyRunMarkdown}
+          disabled={entries.length === 0}
+          title="Copy this run as Markdown (code, output, runtime and timing)"
+        >
+          Copy MD
+        </button>
       </div>
 
-      <div className="console-body" ref={scrollRef} onScroll={handleScroll}>
-        {timelineView ? (
-          timeline.length === 0 ? (
+      {view === 'tests' || view === 'bench' ? (
+        <div className="console-body lab-console-body">
+          <LabPanel
+            mode={view}
+            tests={tests}
+            benches={benches}
+            running={running}
+            {...lab}
+          />
+        </div>
+      ) : (
+        <div className="console-body" ref={scrollRef} onScroll={handleScroll}>
+          {view === 'timeline' ? (
+            timeline.length === 0 ? (
+              <div className="console-empty">
+                <div className="console-empty-icon">
+                  <SparkIcon />
+                </div>
+                <h2>No expression timeline yet</h2>
+                <p>
+                  Run a snippet to see each top-level expression with its status, duration and
+                  output. Click a row to jump to its line.
+                </p>
+              </div>
+            ) : (
+              <div className="timeline-table" role="table" aria-label="Expression timeline">
+                <div className="timeline-row timeline-head" role="row">
+                  <span>Status</span>
+                  <span>Line</span>
+                  <span>Duration</span>
+                  <span>Output</span>
+                </div>
+                {timeline.map((entry) => (
+                  <button
+                    type="button"
+                    role="row"
+                    key={entry.id}
+                    className={`timeline-row ${entry.status === 'error' ? 'is-error' : ''}`}
+                    onClick={() => onJumpToLine?.(entry.line)}
+                    title={`Jump to line ${entry.line}`}
+                  >
+                    <span className="timeline-status">
+                      {entry.status === 'error' ? '✕ error' : '✓ ok'}
+                    </span>
+                    <span>L{entry.line}</span>
+                    <span>{entry.durationMs} ms</span>
+                    <span className="timeline-text">{entry.text || '—'}</span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : pinnedVisible.length > 0 || entries.length > 0 ? (
+            <>
+              {pinnedVisible.length > 0 && (
+                <div className="console-pinned">
+                  <span className="console-section-label">Pinned</span>
+                  {pinnedVisible.map((entry) => renderEntry(entry, { pinnedEntry: true }))}
+                </div>
+              )}
+              {visible.length === 0 && entries.length > 0 ? (
+                <div className="console-no-matches">No output matches the current filter.</div>
+              ) : (
+                visible.map((group) =>
+                  renderEntry(group.entry, {
+                    count: group.count,
+                    ids: group.ids,
+                    pinnedEntry: false
+                  })
+                )
+              )}
+            </>
+          ) : (
             <div className="console-empty">
               <div className="console-empty-icon">
-                <SparkIcon />
+                {running ? <SparkIcon /> : <TerminalIcon />}
               </div>
-              <h2>No expression timeline yet</h2>
+              <h2>
+                {running ? `Running in ${RUNTIME_LABELS[runtime]}…` : 'Output appears here'}
+              </h2>
               <p>
-                Run a snippet to see each top-level expression with its status, duration and
-                output. Click a row to jump to its line.
+                {running
+                  ? 'Results stream in as soon as your code produces them.'
+                  : runtime === 'browser'
+                    ? 'Browser code runs in a sandboxed preview. DOM output appears in the web view and logs appear here.'
+                    : runtime === 'hybrid'
+                      ? 'Browser & Node.js code runs with Node APIs and a DOM. A rendered DOM snapshot appears in the preview.'
+                      : 'Write JavaScript or TypeScript on the left. JsSandbox executes it in a real Node.js process and shows logs, errors, and the final value.'}
               </p>
+              {!running && (
+                <div className="kbd-row">
+                  <span className="kbd">{isMac ? '⌘' : 'Ctrl'}</span>
+                  <span className="kbd">↵</span>
+                  <span className="kbd-hint">to run</span>
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="timeline-table" role="table" aria-label="Expression timeline">
-              <div className="timeline-row timeline-head" role="row">
-                <span>Status</span>
-                <span>Line</span>
-                <span>Duration</span>
-                <span>Output</span>
-              </div>
-              {timeline.map((entry) => (
-                <button
-                  type="button"
-                  role="row"
-                  key={entry.id}
-                  className={`timeline-row ${entry.status === 'error' ? 'is-error' : ''}`}
-                  onClick={() => onJumpToLine?.(entry.line)}
-                  title={`Jump to line ${entry.line}`}
-                >
-                  <span className="timeline-status">
-                    {entry.status === 'error' ? '✕ error' : '✓ ok'}
-                  </span>
-                  <span>L{entry.line}</span>
-                  <span>{entry.durationMs} ms</span>
-                  <span className="timeline-text">{entry.text || '—'}</span>
-                </button>
-              ))}
-            </div>
-          )
-        ) : pinnedVisible.length > 0 || entries.length > 0 ? (
-          <>
-            {pinnedVisible.length > 0 && (
-              <div className="console-pinned">
-                <span className="console-section-label">Pinned</span>
-                {pinnedVisible.map((entry) => renderEntry(entry, { pinnedEntry: true }))}
-              </div>
-            )}
-            {visible.length === 0 && entries.length > 0 ? (
-              <div className="console-no-matches">No output matches the current filter.</div>
-            ) : (
-              visible.map((group) =>
-                renderEntry(group.entry, {
-                  count: group.count,
-                  ids: group.ids,
-                  pinnedEntry: false
-                })
-              )
-            )}
-          </>
-        ) : (
-          <div className="console-empty">
-            <div className="console-empty-icon">
-              {running ? <SparkIcon /> : <TerminalIcon />}
-            </div>
-            <h2>
-              {running ? `Running in ${RUNTIME_LABELS[runtime]}…` : 'Output appears here'}
-            </h2>
-            <p>
-              {running
-                ? 'Results stream in as soon as your code produces them.'
-                : runtime === 'browser'
-                  ? 'Browser code runs in a sandboxed preview. DOM output appears in the web view and logs appear here.'
-                  : runtime === 'hybrid'
-                    ? 'Browser & Node.js code runs with Node APIs and a DOM. A rendered DOM snapshot appears in the preview.'
-                    : 'Write JavaScript or TypeScript on the left. JsSandbox executes it in a real Node.js process and shows logs, errors, and the final value.'}
-            </p>
-            {!running && (
-              <div className="kbd-row">
-                <span className="kbd">{isMac ? '⌘' : 'Ctrl'}</span>
-                <span className="kbd">↵</span>
-                <span className="kbd-hint">to run</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

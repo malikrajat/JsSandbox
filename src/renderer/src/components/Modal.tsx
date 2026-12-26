@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { CloseIcon } from './icons'
 
 interface ModalProps {
@@ -12,20 +13,8 @@ interface ModalProps {
 
 export function Modal({ title, subtitle, className, onClose, children, footer }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
-
-  useEffect(() => {
-    dialogRef.current?.focus()
-    const listener = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onCloseRef.current()
-      }
-    }
-    window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
-  }, [])
+  const titleId = useId()
+  useFocusTrap(dialogRef, true, onClose)
 
   return (
     <div
@@ -38,13 +27,13 @@ export function Modal({ title, subtitle, className, onClose, children, footer }:
         className={`modal ${className ?? ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
         tabIndex={-1}
         ref={dialogRef}
       >
         <header className="modal-head">
           <div className="modal-title-group">
-            <h2>{title}</h2>
+            <h2 id={titleId}>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">

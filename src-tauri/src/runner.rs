@@ -26,6 +26,7 @@ const BLOCKED_ENV: &[&str] = &[
     "JSSANDBOX_CWD",
     "JSSANDBOX_PORT",
     "JSSANDBOX_TOKEN",
+    "JSSANDBOX_LAB_LINE",
 ];
 
 #[derive(Clone)]
@@ -393,6 +394,10 @@ async fn run_child(
                 "0"
             },
         )
+        .env(
+            "JSSANDBOX_LAB_LINE",
+            request.lab_line.unwrap_or(0).to_string(),
+        )
         .env("JSSANDBOX_APP_NODE_MODULES", &paths.engine_node_modules)
         .env("JSSANDBOX_PORT", address.port().to_string())
         .env("JSSANDBOX_TOKEN", &token);
@@ -585,7 +590,13 @@ async fn run_child(
                     Ok(Some(line)) => {
                         if let Some(message) = parse_message(&line) {
                             match message {
-                                RunnerMessage::Console { level, text, timestamp, line } => {
+                                RunnerMessage::Console {
+                                    level,
+                                    text,
+                                    timestamp,
+                                    line,
+                                    inspect,
+                                } => {
                                     emit_event(
                                         app,
                                         runner,
@@ -596,6 +607,18 @@ async fn run_child(
                                             text,
                                             timestamp,
                                             line,
+                                            inspect,
+                                        },
+                                    );
+                                }
+                                RunnerMessage::Lab { record } => {
+                                    emit_event(
+                                        app,
+                                        runner,
+                                        run_id,
+                                        RunEvent::Lab {
+                                            run_id: run_id.to_string(),
+                                            record,
                                         },
                                     );
                                 }
@@ -620,7 +643,12 @@ async fn run_child(
                                         },
                                     );
                                 }
-                                RunnerMessage::Result { text, duration_ms, line } => {
+                                RunnerMessage::Result {
+                                    text,
+                                    duration_ms,
+                                    line,
+                                    inspect,
+                                } => {
                                     emit_event(
                                         app,
                                         runner,
@@ -630,6 +658,7 @@ async fn run_child(
                                             text,
                                             duration_ms,
                                             line,
+                                            inspect,
                                         },
                                     );
                                 }
@@ -712,6 +741,7 @@ enum RunnerMessage {
         text: String,
         timestamp: u64,
         line: Option<u32>,
+        inspect: Option<Value>,
     },
     Clear,
     Dom {
@@ -721,6 +751,10 @@ enum RunnerMessage {
         text: String,
         duration_ms: u64,
         line: Option<u32>,
+        inspect: Option<Value>,
+    },
+    Lab {
+        record: Value,
     },
     Timeline {
         line: Option<u32>,
@@ -762,12 +796,21 @@ fn parse_message(line: &str) -> Option<RunnerMessage> {
                     .get("line")
                     .and_then(Value::as_u64)
                     .and_then(|value| u32::try_from(value).ok()),
+                inspect: value
+                    .get("inspect")
+                    .filter(|entry| !entry.is_null())
+                    .cloned(),
             })
         }
         "clear" => Some(RunnerMessage::Clear),
         "dom" => Some(RunnerMessage::Dom {
             html: text_value(value.get("html")),
         }),
+        "lab" => value
+            .get("record")
+            .filter(|entry| entry.is_object())
+            .cloned()
+            .map(|record| RunnerMessage::Lab { record }),
         "result" => Some(RunnerMessage::Result {
             text: text_value(value.get("text")),
             duration_ms: value.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
@@ -775,6 +818,10 @@ fn parse_message(line: &str) -> Option<RunnerMessage> {
                 .get("line")
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok()),
+            inspect: value
+                .get("inspect")
+                .filter(|entry| !entry.is_null())
+                .cloned(),
         }),
         "timeline" => Some(RunnerMessage::Timeline {
             line: value
@@ -889,6 +936,7 @@ fn stream_child<R>(
                             text: clipped,
                             timestamp: now_ms(),
                             line: None,
+                            inspect: None,
                         },
                     );
                 }

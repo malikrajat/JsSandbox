@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Runtime } from '../../../shared/types'
 import type { Tab } from '../types'
 import { RUNTIME_LABELS } from '../types'
@@ -30,6 +30,7 @@ export function TabStrip({
   onRename
 }: TabStripProps) {
   const stripRef = useRef<HTMLDivElement>(null)
+  const tabRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const cancelRenameRef = useRef(false)
@@ -62,21 +63,58 @@ export function TabStrip({
     setEditingId(null)
   }
 
+  const activateTab = (index: number) => {
+    if (tabs.length === 0) return
+    const nextIndex = ((index % tabs.length) + tabs.length) % tabs.length
+    const next = tabs[nextIndex]
+    onSelect(next.id)
+    window.requestAnimationFrame(() => tabRefs.current[next.id]?.focus())
+  }
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
+    if (editingId) return
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      activateTab(index + 1)
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      activateTab(index - 1)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      activateTab(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      activateTab(tabs.length - 1)
+    } else if (event.key === 'F2') {
+      event.preventDefault()
+      beginRename(tabs[index])
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      onSelect(tabs[index].id)
+    }
+  }
+
   return (
     <div className="tab-strip">
-      <div className="tab-list" role="tablist" ref={stripRef}>
-        {tabs.map((tab) => {
+      <div className="tab-list" role="tablist" aria-label="Open snippets" ref={stripRef}>
+        {tabs.map((tab, index) => {
           const active = tab.id === activeId
           return (
             <div
               key={tab.id}
+              ref={(element) => {
+                tabRefs.current[tab.id] = element
+              }}
               role="tab"
               aria-selected={active}
+              aria-controls="editor-panel"
+              tabIndex={active ? 0 : -1}
               data-active={active}
               className={`tab ${active ? 'is-active' : ''} tab-${tab.runtime}`}
-              title={`${tab.name} · ${RUNTIME_LABELS[tab.runtime]}`}
+              title={`${tab.name} · ${RUNTIME_LABELS[tab.runtime]} · F2 to rename`}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => beginRename(tab)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
               onAuxClick={(event) => {
                 if (event.button === 1 && tabs.length > 1) {
                   event.preventDefault()
@@ -93,6 +131,7 @@ export function TabStrip({
                   onChange={(event) => setDraft(event.target.value)}
                   onBlur={commitRename}
                   onKeyDown={(event) => {
+                    event.stopPropagation()
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       commitRename()
@@ -112,6 +151,7 @@ export function TabStrip({
                 <button
                   type="button"
                   className="tab-close"
+                  tabIndex={active ? 0 : -1}
                   aria-label={`Close ${tab.name}`}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -129,6 +169,7 @@ export function TabStrip({
           className="tab-add"
           onClick={onAdd}
           title={isMac ? 'New snippet (⌘T)' : 'New snippet (Ctrl+T)'}
+          aria-label="New snippet"
         >
           <PlusIcon />
         </button>

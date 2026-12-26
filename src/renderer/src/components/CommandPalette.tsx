@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { fuzzyScore } from '../lib/fuzzy'
 
 export interface PaletteCommand {
@@ -20,12 +21,13 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(dialogRef, open, onClose)
 
   useEffect(() => {
     if (!open) return
     setQuery('')
     setActive(0)
-    window.setTimeout(() => inputRef.current?.focus(), 20)
   }, [open])
 
   const results = useMemo(() => {
@@ -59,7 +61,14 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        tabIndex={-1}
+        ref={dialogRef}
+      >
         <input
           ref={inputRef}
           className="palette-input"
@@ -70,11 +79,12 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           }}
           placeholder="Type a command or search actions…"
           aria-label="Search commands"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="command-palette-list"
+          aria-autocomplete="list"
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              onClose()
-            } else if (event.key === 'ArrowDown') {
+            if (event.key === 'ArrowDown') {
               event.preventDefault()
               setActive((value) => Math.min(results.length - 1, value + 1))
             } else if (event.key === 'ArrowUp') {
@@ -86,7 +96,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             }
           }}
         />
-        <div className="palette-list" role="listbox">
+        <div className="palette-list" role="listbox" id="command-palette-list">
           {results.length === 0 ? (
             <div className="palette-empty">No matching commands.</div>
           ) : (
@@ -95,6 +105,8 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                 key={command.id}
                 type="button"
                 role="option"
+                id={`palette-option-${index}`}
+                tabIndex={-1}
                 aria-selected={index === active}
                 className={`palette-row ${index === active ? 'is-active' : ''}`}
                 onMouseEnter={() => setActive(index)}

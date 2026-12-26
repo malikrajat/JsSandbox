@@ -59,6 +59,44 @@ function scriptKind(language: Language): ts.ScriptKind {
   }
 }
 
+function rewriteLabCalls(
+  node: ts.Node,
+  file: ts.SourceFile,
+  source: string,
+  start: number,
+  end: number
+): string {
+  const edits: Array<{ start: number; end: number; text: string }> = []
+  const visit = (child: ts.Node) => {
+    if (ts.isCallExpression(child) && ts.isIdentifier(child.expression)) {
+      const name = child.expression.text
+      if (name === 'test' || name === 'it' || name === 'bench') {
+        const calleeStart = child.expression.getStart(file)
+        const calleeEnd = child.expression.getEnd()
+        if (calleeStart >= start && calleeEnd <= end) {
+          const line = file.getLineAndCharacterOfPosition(calleeStart).line + 1
+          const wrapper = name === 'bench' ? '__JSSANDBOX_BENCH__' : '__JSSANDBOX_TEST__'
+          edits.push({
+            start: calleeStart - start,
+            end: calleeEnd - start,
+            text: `(globalThis.${wrapper}?.(${line}, ${name}) ?? ${name})`
+          })
+        }
+      }
+    }
+    ts.forEachChild(child, visit)
+  }
+  visit(node)
+  if (edits.length === 0) return source.slice(start, end)
+  let text = source.slice(start, end)
+  edits
+    .sort((left, right) => right.start - left.start)
+    .forEach((edit) => {
+      text = text.slice(0, edit.start) + edit.text + text.slice(edit.end)
+    })
+  return text
+}
+
 function isConsoleCall(expression: ts.Expression): boolean {
   if (!ts.isCallExpression(expression)) return false
   const callee = expression.expression
@@ -330,7 +368,7 @@ export function instrumentSnippet(source: string, language: Language): string {
     const start = expression.getStart(file)
     const end = expression.getEnd()
     const line = file.getLineAndCharacterOfPosition(start).line + 1
-    const expressionText = cleaned.slice(start, end)
+    const expressionText = rewriteLabCalls(expression, file, cleaned, start, end)
     if (isConsoleCall(expression)) {
       replacements.push({
         start,

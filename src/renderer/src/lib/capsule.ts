@@ -1,5 +1,7 @@
-import type { ConsoleEntry, TimelineEntry } from '../types'
+import type { ConsoleEntry, EditorSettings, EnvVar, TimelineEntry } from '../types'
+import { DEFAULT_SETTINGS, THEMES } from '../types'
 import type { Language, Runtime } from '../../../shared/types'
+import { REDACTED } from './redact'
 
 export interface BugCapsuleRun {
   timestamp: number
@@ -9,9 +11,30 @@ export interface BugCapsuleRun {
   timeline: TimelineEntry[]
 }
 
+export interface CapsuleTab {
+  name: string
+  code: string
+  language: Language
+  runtime: Runtime
+  preview: boolean
+}
+
+export interface CapsuleEnvVar {
+  key: string
+  value: string
+  enabled: boolean
+  secret: boolean
+}
+
+export interface CapsuleEnvProfile {
+  name: string
+  baseUrl: string
+  vars: CapsuleEnvVar[]
+}
+
 export interface BugCapsule {
   format: 'jssandbox-capsule'
-  version: 1
+  version: 1 | 2
   createdAt: string
   notes: string
   app: {
@@ -33,6 +56,227 @@ export interface BugCapsule {
   }
   environment: Record<string, string>
   run?: BugCapsuleRun
+  /* Version 2 workspace snapshot additions */
+  tabs?: CapsuleTab[]
+  activeTabIndex?: number
+  environmentVariables?: CapsuleEnvVar[]
+  environmentProfiles?: CapsuleEnvProfile[]
+  activeProfileIndex?: number
+}
+
+export interface CapsuleSnapshotInput {
+  settings: EditorSettings
+  tabs: CapsuleTab[]
+  activeTabIndex: number
+  envProfiles: CapsuleEnvProfile[]
+  activeProfileIndex: number
+}
+
+/** The settings subset that is safe and meaningful to share in a snapshot. */
+export const SNAPSHOT_SETTING_KEYS: Array<keyof EditorSettings> = [
+  'theme',
+  'themeMode',
+  'defaultRuntime',
+  'defaultLanguage',
+  'autoRun',
+  'autoLog',
+  'clearOnRun',
+  'showUndefined',
+  'loopProtection',
+  'layout',
+  'fontSize',
+  'tabSize',
+  'wordWrap',
+  'minimap'
+]
+
+export function capsuleSettings(settings: EditorSettings): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const key of SNAPSHOT_SETTING_KEYS) {
+    result[key] = settings[key]
+  }
+  return result
+}
+
+function isLanguage(value: unknown): value is Language {
+  return (
+    value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
+  )
+}
+
+function isRuntime(value: unknown): value is Runtime {
+  return value === 'node' || value === 'browser' || value === 'hybrid'
+}
+
+function booleanSetting(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+/** Validates the shared settings subset against the current editor schema. */
+export function settingsPatchFromCapsule(raw: Record<string, unknown>): Partial<EditorSettings> {
+  const patch: Partial<EditorSettings> = {}
+  if (THEMES.some((theme) => theme.id === raw.theme)) {
+    patch.theme = raw.theme as EditorSettings['theme']
+  }
+  if (raw.themeMode === 'system' || raw.themeMode === 'light' || raw.themeMode === 'dark') {
+    patch.themeMode = raw.themeMode
+  }
+  if (isRuntime(raw.defaultRuntime)) patch.defaultRuntime = raw.defaultRuntime
+  if (isLanguage(raw.defaultLanguage)) patch.defaultLanguage = raw.defaultLanguage
+  if (raw.layout === 'horizontal' || raw.layout === 'vertical') patch.layout = raw.layout
+  if (typeof raw.autoRun === 'boolean') patch.autoRun = raw.autoRun
+  if (typeof raw.autoLog === 'boolean') patch.autoLog = raw.autoLog
+  if (typeof raw.clearOnRun === 'boolean') patch.clearOnRun = raw.clearOnRun
+  if (typeof raw.showUndefined === 'boolean') patch.showUndefined = raw.showUndefined
+  if (typeof raw.loopProtection === 'boolean') patch.loopProtection = raw.loopProtection
+  if (typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)) {
+    patch.fontSize = Math.min(24, Math.max(10, raw.fontSize))
+  }
+  if (raw.tabSize === 2 || raw.tabSize === 4) patch.tabSize = raw.tabSize
+  if (typeof raw.wordWrap === 'boolean') patch.wordWrap = raw.wordWrap
+  if (typeof raw.minimap === 'boolean') patch.minimap = raw.minimap
+  return patch
+}
+
+export function redactCapsuleEnv(envVars: EnvVar[]): CapsuleEnvVar[] {
+  return envVars
+    .filter((entry) => entry.key.trim())
+    .map((entry) => ({
+      key: entry.key.trim(),
+      value: entry.secret ? REDACTED : entry.value,
+      enabled: entry.enabled,
+      secret: entry.secret === true
+    }))
+}
+
+/** Builds the version-2 workspace snapshot fields for capsule export. */
+export function buildCapsuleSnapshot(
+  input: CapsuleSnapshotInput
+): Pick<
+  BugCapsule,
+  | 'tabs'
+  | 'activeTabIndex'
+  | 'environmentVariables'
+  | 'environmentProfiles'
+  | 'activeProfileIndex'
+  | 'settings'
+> {
+  const profiles = input.envProfiles.map((profile) => ({
+    name: profile.name,
+    baseUrl: profile.baseUrl,
+    vars: profile.vars
+      .filter((entry) => entry.key.trim())
+      .map((entry) => ({
+        key: entry.key.trim(),
+        value: entry.secret ? REDACTED : entry.value,
+        enabled: entry.enabled,
+        secret: entry.secret
+      }))
+  }))
+  const activeProfile = input.envProfiles[input.activeProfileIndex]
+  return {
+    settings: capsuleSettings(input.settings),
+    tabs: input.tabs.map((tab) => ({
+      name: tab.name,
+      code: tab.code,
+      language: tab.language,
+      runtime: tab.runtime,
+      preview: tab.preview
+    })),
+    activeTabIndex: Math.max(0, Math.min(input.activeTabIndex, Math.max(0, input.tabs.length - 1))),
+    environmentProfiles: profiles,
+    activeProfileIndex: Math.max(0, input.activeProfileIndex),
+    environmentVariables: activeProfile
+      ? activeProfile.vars
+          .filter((entry) => entry.key.trim())
+          .map((entry) => ({
+            key: entry.key.trim(),
+            value: entry.secret ? REDACTED : entry.value,
+            enabled: entry.enabled,
+            secret: entry.secret
+          }))
+      : []
+  }
+}
+
+/** Removes optional sections from a capsule payload before saving or previewing. */
+export function selectCapsuleSections(
+  capsule: BugCapsule,
+  options: { settings: boolean; environment: boolean; tabs: boolean; output: boolean }
+): BugCapsule {
+  const next: BugCapsule = {
+    ...capsule,
+    settings: options.settings ? capsule.settings : {},
+    environment: options.environment ? capsule.environment : {},
+    run: options.output ? capsule.run : undefined
+  }
+  if (!options.environment) {
+    next.environmentVariables = []
+    next.environmentProfiles = undefined
+    next.activeProfileIndex = undefined
+  }
+  if (!options.tabs) {
+    next.tabs = undefined
+    next.activeTabIndex = undefined
+  }
+  return next
+}
+
+function normalizeEnvVarList(value: unknown): CapsuleEnvVar[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((entry): CapsuleEnvVar | null => {
+      if (!entry || typeof entry !== 'object') return null
+      const raw = entry as Record<string, unknown>
+      if (typeof raw.key !== 'string' || !raw.key.trim()) return null
+      return {
+        key: raw.key.trim().slice(0, 200),
+        value: typeof raw.value === 'string' ? raw.value.slice(0, 16_384) : '',
+        enabled: raw.enabled !== false,
+        secret: raw.secret === true
+      }
+    })
+    .filter((entry): entry is CapsuleEnvVar => entry !== null)
+}
+
+function normalizeEnvProfiles(value: unknown): CapsuleEnvProfile[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const profiles = value
+    .map((entry): CapsuleEnvProfile | null => {
+      if (!entry || typeof entry !== 'object') return null
+      const raw = entry as Record<string, unknown>
+      const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Profile'
+      return {
+        name,
+        baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl.slice(0, 2048) : '',
+        vars: normalizeEnvVarList(raw.vars)
+      }
+    })
+    .filter((entry): entry is CapsuleEnvProfile => entry !== null)
+  return profiles.length > 0 ? profiles : undefined
+}
+
+function normalizeTabs(value: unknown): CapsuleTab[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const tabs = value
+    .map((entry): CapsuleTab | null => {
+      if (!entry || typeof entry !== 'object') return null
+      const raw = entry as Record<string, unknown>
+      if (typeof raw.code !== 'string') return null
+      const runtime = isRuntime(raw.runtime) ? raw.runtime : 'node'
+      return {
+        name:
+          typeof raw.name === 'string' && raw.name.trim()
+            ? raw.name.trim().slice(0, 80)
+            : 'Snippet',
+        code: raw.code,
+        language: isLanguage(raw.language) ? raw.language : 'javascript',
+        runtime,
+        preview: typeof raw.preview === 'boolean' ? raw.preview : runtime !== 'node'
+      }
+    })
+    .filter((entry): entry is CapsuleTab => entry !== null)
+  return tabs.length > 0 ? tabs : undefined
 }
 
 export function parseBugCapsule(raw: string): BugCapsule | null {
@@ -41,17 +285,12 @@ export function parseBugCapsule(raw: string): BugCapsule | null {
     if (!parsed || typeof parsed !== 'object') return null
     if (typeof parsed.code !== 'string' || !parsed.code.trim()) return null
     if (parsed.format !== 'jssandbox-capsule') return null
-    const language: Language =
-      parsed.language === 'typescript' ||
-      parsed.language === 'jsx' ||
-      parsed.language === 'tsx'
-        ? parsed.language
-        : 'javascript'
-    const runtime: Runtime =
-      parsed.runtime === 'browser' || parsed.runtime === 'hybrid' ? parsed.runtime : 'node'
+    const language: Language = isLanguage(parsed.language) ? parsed.language : 'javascript'
+    const runtime: Runtime = isRuntime(parsed.runtime) ? parsed.runtime : 'node'
+    const version: 1 | 2 = parsed.version === 2 ? 2 : 1
     return {
       format: 'jssandbox-capsule',
-      version: 1,
+      version,
       createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
       notes: typeof parsed.notes === 'string' ? parsed.notes : '',
       app:
@@ -110,6 +349,17 @@ export function parseBugCapsule(raw: string): BugCapsule | null {
               entries: Array.isArray(parsed.run.entries) ? parsed.run.entries : [],
               timeline: Array.isArray(parsed.run.timeline) ? parsed.run.timeline : []
             }
+          : undefined,
+      tabs: normalizeTabs(parsed.tabs),
+      activeTabIndex:
+        typeof parsed.activeTabIndex === 'number' && Number.isFinite(parsed.activeTabIndex)
+          ? Math.max(0, Math.round(parsed.activeTabIndex))
+          : undefined,
+      environmentVariables: normalizeEnvVarList(parsed.environmentVariables),
+      environmentProfiles: normalizeEnvProfiles(parsed.environmentProfiles),
+      activeProfileIndex:
+        typeof parsed.activeProfileIndex === 'number' && Number.isFinite(parsed.activeProfileIndex)
+          ? Math.max(0, Math.round(parsed.activeProfileIndex))
           : undefined
     }
   } catch {

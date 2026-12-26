@@ -6,6 +6,12 @@ import type { EditorSettings, ThemeId } from '../types'
 import type { RunMarker } from '../hooks/useRunner'
 import type { VimMode } from 'monaco-vim'
 
+export interface TestGutterMarker {
+  line: number
+  status: 'passed' | 'failed'
+  message: string
+}
+
 interface EditorPaneProps {
   tabId: string
   code: string
@@ -13,6 +19,7 @@ interface EditorPaneProps {
   theme: ThemeId
   settings: EditorSettings
   marker: RunMarker | null
+  testMarkers?: TestGutterMarker[]
   onChange: (value: string) => void
   onRun: () => void
   onCursor: (position: { line: number; column: number }) => void
@@ -34,6 +41,7 @@ const FILE_EXTENSION: Record<Language, string> = {
 
 export const IGNORED_INLINE_CODES = new Set(['6133', '6138', '6192', '6196', '6198', '6199'])
 const MAX_INLINE_LINES = 250
+const EMPTY_TEST_MARKERS: TestGutterMarker[] = []
 
 export function markerCode(marker: monaco.editor.IMarker): string {
   if (typeof marker.code === 'string') return marker.code
@@ -55,6 +63,7 @@ export function EditorPane({
   theme,
   settings,
   marker,
+  testMarkers = EMPTY_TEST_MARKERS,
   onChange,
   onRun,
   onCursor
@@ -62,6 +71,8 @@ export function EditorPane({
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const markerRef = useRef<RunMarker | null>(marker)
   markerRef.current = marker
+  const testMarkersRef = useRef<TestGutterMarker[]>(testMarkers)
+  testMarkersRef.current = testMarkers
   const inlineRef = useRef(settings.inlineDiagnostics)
   inlineRef.current = settings.inlineDiagnostics
   const vimModeRef = useRef(settings.vimMode)
@@ -71,6 +82,7 @@ export function EditorPane({
 
   const decorationsRef = useRef<string[]>([])
   const logpointDecorationsRef = useRef<string[]>([])
+  const testDecorationsRef = useRef<string[]>([])
   const diagnosticsTimerRef = useRef<number | null>(null)
   const diagnosticsDisposablesRef = useRef<monaco.IDisposable[]>([])
   const refreshDiagnosticsRef = useRef<(() => void) | null>(null)
@@ -162,6 +174,39 @@ export function EditorPane({
     applyMarkers(marker)
   }, [marker, language, tabId, applyMarkers])
 
+  const applyTestMarkers = useCallback((markers: TestGutterMarker[]) => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model) return
+    const decorations: monaco.editor.IModelDeltaDecoration[] = markers
+      .filter((entry) => Number.isFinite(entry.line) && entry.line > 0)
+      .slice(0, 200)
+      .map((entry) => {
+        const line = Math.min(Math.max(1, Math.round(entry.line)), model.getLineCount())
+        return {
+          range: new monaco.Range(line, 1, line, 1),
+          options: {
+            isWholeLine: false,
+            glyphMarginClassName:
+              entry.status === 'passed'
+                ? 'jssandbox-glyph-test-pass'
+                : 'jssandbox-glyph-test-fail',
+            glyphMarginHoverMessage: {
+              value: entry.message
+            }
+          }
+        }
+      })
+    testDecorationsRef.current = editor.deltaDecorations(
+      testDecorationsRef.current,
+      decorations
+    )
+  }, [])
+
+  useEffect(() => {
+    applyTestMarkers(testMarkers)
+  }, [testMarkers, language, tabId, applyTestMarkers])
+
   useEffect(() => {
     editorRef.current
       ?.getModel()
@@ -171,6 +216,7 @@ export function EditorPane({
   useEffect(() => {
     decorationsRef.current = []
     logpointDecorationsRef.current = []
+    testDecorationsRef.current = []
     refreshDiagnosticsRef.current?.()
   }, [tabId, language])
 
@@ -226,6 +272,7 @@ export function EditorPane({
     (editor) => {
       editorRef.current = editor
       applyMarkers(markerRef.current)
+      applyTestMarkers(testMarkersRef.current)
       editor.getModel()?.updateOptions({ tabSize: settings.tabSize, insertSpaces: true })
       editor.focus()
       applyVimMode()
@@ -422,7 +469,7 @@ export function EditorPane({
       refreshLogpoints()
       onCursor({ line: 1, column: 1 })
     },
-    [applyMarkers, onCursor, settings.tabSize, applyVimMode]
+    [applyMarkers, applyTestMarkers, onCursor, settings.tabSize, applyVimMode]
   )
 
   const path = `file:///jssandbox/${tabId}/snippet.${FILE_EXTENSION[language]}`

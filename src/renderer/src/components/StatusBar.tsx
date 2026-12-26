@@ -1,4 +1,5 @@
 import type { AppInfo, Language, Runtime } from '../../../shared/types'
+import type { EnvProfile } from '../types'
 import type { RunnerState } from '../hooks/useRunner'
 
 interface StatusBarProps {
@@ -10,6 +11,9 @@ interface StatusBarProps {
   runtime: Runtime
   language: Language
   envCount: number
+  envProfiles: EnvProfile[]
+  activeProfileId: string
+  onProfileChange: (id: string) => void
   typePackages: string[]
   typeMissing: string[]
   typeTruncated: boolean
@@ -37,6 +41,9 @@ export function StatusBar({
   runtime,
   language,
   envCount,
+  envProfiles,
+  activeProfileId,
+  onProfileChange,
   typePackages,
   typeMissing,
   typeTruncated,
@@ -87,10 +94,25 @@ export function StatusBar({
             {runtime === 'browser' ? appInfo?.webview : appInfo?.node}
           </span>
         </span>
-        {envCount > 0 && (
-          <span className="env-chip" title={`${envCount} enabled environment variables`}>
-            ENV {envCount}
-          </span>
+        {envProfiles.length > 0 && (
+          <label
+            className="env-chip env-profile-chip"
+            title={`Environment profile: ${envProfiles.find((profile) => profile.id === activeProfileId)?.name ?? 'Default'} · ${envCount} enabled variable(s). Switch before the next run.`}
+          >
+            <select
+              className="env-profile-select-inline"
+              value={activeProfileId}
+              onChange={(event) => onProfileChange(event.target.value)}
+              aria-label="Environment profile for runs"
+            >
+              {envProfiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name || 'Untitled'}
+                </option>
+              ))}
+            </select>
+            <span>ENV {envCount}</span>
+          </label>
         )}
         {showTypeChip && (
           <button

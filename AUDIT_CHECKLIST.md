@@ -4,8 +4,8 @@ Audit date: 2026-12-26
 Scope: `src/`, `src-tauri/src/`, `src-tauri/*.json`, `scripts/`, `docs/`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `package.json`, `.github/`.
 
 Notes:
-- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, the open **Phase 4 security hardening items** were implemented on 2026-12-26, **Phase 5 (testing/CI/lint) and Phase 6 (working-tree hygiene)** were completed on 2026-12-26, and **Phase 7** implemented the 12-item P0 roadmap wave on 2026-12-26 (see §7); the Bug Capsule redaction preview also satisfies `SHR-08`. Completed items are marked `[x]` with resolution notes below. Remaining open items are the other 103 roadmap items in §7.
-- `npm run typecheck`, `npm run lint` (typecheck + instrumentation checks + `cargo fmt --check` + `cargo clippy -- -D warnings`), `npm test` (11 JS tests), `npm run test:rust` (`cargo test --lib`, 25 tests), `npm run check:instrumentation` (10 cases), `npm run build:debug`, and `npm run check -- versions compiler-instrumentation browser roadmap-p0` pass. The Phase 4 CSP runtime check still passes (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working).
+- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, the open **Phase 4 security hardening items** were implemented on 2026-12-26, **Phase 5 (testing/CI/lint) and Phase 6 (working-tree hygiene)** were completed on 2026-12-26, **Phase 7** implemented the 12-item P0 roadmap wave on 2026-12-26 (see §7), and **Phase 8** implemented the 12-item Proof wave on 2026-12-26; the Bug Capsule redaction preview also satisfies `SHR-08`. Completed items are marked `[x]` with resolution notes below. Remaining open items are the other 91 roadmap items in §7.
+- `npm run typecheck`, `npm run lint` (typecheck + instrumentation checks + `cargo fmt --check` + `cargo clippy -- -D warnings`), `npm test` (22 JS tests), `npm run test:rust` (`cargo test --lib`, 25 tests), `npm run check:instrumentation` (10 cases), `npm run build:debug`, and `npm run check -- versions compiler-instrumentation browser roadmap-p0 proof-wave` pass. The Phase 4 CSP runtime check still passes (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working).
 - There are **no `TODO`, `FIXME`, `HACK` or `XXX` markers** in first-party source.
 - Open action checkboxes are left unchecked so this file can be used as the working checklist; `[x]` means resolved, and §8 uses checked boxes only for verified facts.
 
@@ -15,13 +15,13 @@ Notes:
 
 | Area | Status |
 | --- | --- |
-| Roadmap backlog (`ROADMAP.md`) | **13 / 116 items shipped, 103 open** — the Phase 7 P0 wave plus `SHR-08` (covered by the Bug Capsule redaction preview) are marked done in `ROADMAP.md` and §7; all other roadmap items remain open |
+| Roadmap backlog (`ROADMAP.md`) | **25 / 116 items shipped, 91 open** — the Phase 7 P0 wave, `SHR-08` (covered by the Bug Capsule redaction preview) and the 12-item Phase 8 Proof wave are marked done in `ROADMAP.md` and §7; all other roadmap items remain open |
 | Type checking / version consistency | Passing (`npm run typecheck`) |
-| Unit tests (JS/TS or Rust) | 11 JS tests (5 compiler + 6 library: diff, redaction, HTML export, capsule parsing, fuzzy scoring) + 25 Rust tests (`cargo test --lib`); instrumentation regression (`npm run check:instrumentation`, 10 cases) wired separately |
+| Unit tests (JS/TS or Rust) | 22 JS tests (6 compiler + 6 Phase 7 library + 10 Proof-wave library: value inspection, lab helpers, run Markdown, error rules, runtime matrix, regression pins, snapshots, backup archives, v2 capsules, graph redaction) + 25 Rust tests (`cargo test --lib`); instrumentation regression (`npm run check:instrumentation`, 10 cases) wired separately |
 | Lint / format gates | Passing (`npm run fmt:check`, `npm run clippy --all-targets -- -D warnings`, `npm run lint`) |
-| E2E checks | 41 `scripts/check-*.mjs` scripts exist, including `check-roadmap-p0.mjs`; Windows/WebView2 only, wired through `scripts/run-checks.mjs` (`npm run check -- <name>`, `check:all`, `check:packaged`, `check:list`) |
+| E2E checks | 42 `scripts/check-*.mjs` scripts exist, including `check-roadmap-p0.mjs` and `check-proof-wave.mjs`; Windows/WebView2 only, wired through `scripts/run-checks.mjs` (`npm run check -- <name>`, `check:all`, `check:packaged`, `check:list`) |
 | CI workflows | `.github/workflows/ci.yml` runs Linux typecheck/tests/lint/clippy and a Windows debug build + smoke test; `.github/workflows/gitlab-sync.yml` still mirrors to GitLab |
-| Release hygiene | Phase 7 P0-wave changes committed separately; working tree clean after the Phase 7 commit (see §6) |
+| Release hygiene | Phase 7 and Phase 8 changes are kept in separate working-tree waves; generated engine/Node/build artifacts stay ignored (see §6) |
 
 ### Priority key
 - **P0** — broken behaviour, data/security risk, or user-visible half-implemented feature.
@@ -182,7 +182,7 @@ Notes:
 ## 5. Testing, CI & Maintainability Gaps
 
 - [x] **No unit tests at all** — repository-wide
-  - **Fixed (2026-12-26):** added `npm test` (`scripts/run-tests.mjs` using the Node test runner; `tests/compiler.test.mjs` has 5 cases covering JavaScript/TypeScript compilation, resolvable JSX/React, the missing-React hint, the browser Node-builtin hint, and the lenient unbundled fallback for runtime-only const-assignment errors; Phase 7 added `tests/lib.test.mjs` with 6 cases for line diff/hunk apply, secret redaction, standalone HTML export, bug capsule parsing and fuzzy scoring). Expanded the Rust suite from 10 to 25 tests: `updates` (`compare_versions`, `normalize_repository` plus existing checksum/URL tests), `types_service` (`extract_specifiers`, package/subpath parsing, `export_target`, `locate_package_types`, `resolve_types_entry`), `packages` (`validate_spec`), `runner` (`sanitize_env`), `migration` (LevelDB varint/log/decode/write-batch parsing and one-time Electron import), and `secrets`. Added `npm run test:rust` and `npm run test:all`.
+  - **Fixed (2026-12-26):** added `npm test` (`scripts/run-tests.mjs` using the Node test runner; `tests/compiler.test.mjs` now has 6 cases covering JavaScript/TypeScript compilation, lab call line rewriting, resolvable JSX/React, the missing-React hint, the browser Node-builtin hint, and the lenient unbundled fallback for runtime-only const-assignment errors; Phase 7 added `tests/lib.test.mjs` with 6 cases for line diff/hunk apply, secret redaction, standalone HTML export, bug capsule parsing and fuzzy scoring; Phase 8 added `tests/proof.test.mjs` with 10 cases for value inspection/redaction, lab helpers, run Markdown, error rules, runtime matrix, regression pins, snapshots, backup archives and version-2 capsules). Expanded the Rust suite from 10 to 25 tests: `updates` (`compare_versions`, `normalize_repository` plus existing checksum/URL tests), `types_service` (`extract_specifiers`, package/subpath parsing, `export_target`, `locate_package_types`, `resolve_types_entry`), `packages` (`validate_spec`), `runner` (`sanitize_env`), `migration` (LevelDB varint/log/decode/write-batch parsing and one-time Electron import), and `secrets`. Added `npm run test:rust` and `npm run test:all`.
 
 - [x] **E2E check scripts are not wired into npm scripts or CI** — `package.json:18-43`, `scripts/check-*.mjs`, `.github/workflows/`
   - **Fixed (2026-12-26):** added `scripts/run-checks.mjs` with `npm run check -- <names...>`, `npm run check:all` (non-packaged suite), `npm run check:packaged` (release build), and `npm run check:list`; the runner resolves bare or `check-*` names, preflights the required executable, runs checks sequentially and summarizes failures. README Development documents the commands and check index. Added `.github/workflows/ci.yml`: a Linux job runs `npm run typecheck`, `npm test`, `npm run test:rust`, `npm run check:instrumentation`, `npm run fmt:check` and `npm run clippy`; a Windows job runs `npm run smoke` (debug build + smoke). The Windows-only E2E suite remains a manual runner and is not yet part of CI.
@@ -222,19 +222,23 @@ Notes:
   - **Done (2026-12-26):** implemented and committed the 12 P0 roadmap items (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`), their Rust IPC surface (`file_read_path`, `workspace_preview`, `reveal_path`, timeline events), focused JS/Rust tests and docs (README, CHANGELOG, `ROADMAP.md`, this checklist) as the Phase 7 commit. Working tree is clean; generated engine/Node/build artifacts stay ignored.
   - Validation: `npm run typecheck`, `npm test` (11 tests), `npm run test:rust` (25 tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- versions compiler-instrumentation browser roadmap-p0` and `npm run smoke` pass; `check-roadmap-p0.mjs` drives the debug app through secret redaction, crash recovery, timeline, run history/restore/pin/diff, console filters/grouping, capsule preview, quick open and gutter logpoint click.
 
+- [x] **Phase 8 Proof-wave changes implemented and verified**
+  - **Done (2026-12-26):** implemented the 12 Proof-wave roadmap items (`SIG-05`, `SIG-06`, `TST-01/06/09`, `DBG-04/08`, `SHR-01/04`, `API-09`, `UX-06`, `TRU-05`): inline test/benchmark harnesses and lab panels, runtime matrix, snapshots, regression re-checks, benchmark baselines, offline error explainer, expandable value inspector, version-2 `.jssandbox` workspace snapshots with restore, Markdown run copy, environment profiles, focus traps/roving tabs/shortcuts, and full data backup export/import with a summary dialog. Added Rust runner lab/inspect event plumbing, 11 new JS tests, `scripts/check-proof-wave.mjs`, and README/CHANGELOG/ROADMAP/checklist updates.
+  - Validation: `npm run typecheck`, `npm test` (22 tests), `npm run test:rust` (25 tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- proof-wave` (debug executable) and existing debug-build E2E checks (`browser`, `roadmap-p0`, `features`, `settings-parity`, `settings-behavior`, `persistence`, `menu-actions`, `parity`, `editor`) pass.
+
 ---
 
-## 7. ROADMAP Backlog — 103 of 116 Items Open
+## 7. ROADMAP Backlog — 91 of 116 Items Open
 
-`ROADMAP.md` now marks the 12-item Phase 7 P0 wave shipped (2026-12-26) plus `SHR-08` (covered by the Bug Capsule redaction preview) and leaves the other 103 items unchecked; partial groundwork for still-open items is noted in parentheses. This is the full checklist index; details live in `ROADMAP.md`.
+`ROADMAP.md` now marks the 12-item Phase 7 P0 wave, `SHR-08` (covered by the Bug Capsule redaction preview) and the 12-item Phase 8 Proof wave shipped (2026-12-26), leaving 91 items unchecked; partial groundwork for still-open items is noted in parentheses. This is the full checklist index; details live in `ROADMAP.md`.
 
 ### Signature bets (11)
 - [x] `SIG-01` Run Time Machine — **Done (Phase 7, 2026-12-26):** run snapshots persisted in `localStorage` (`jssandbox:runs.v1`, last 50 unpinned + pinned); Run history panel restores code/output, pins, deletes and clears (`useRunHistory`, `RunsPanel`, `App.tsx`).
 - [x] `SIG-02` Run Diff — **Done (Phase 7, 2026-12-26):** side-by-side code/output diff for two runs or current editor, timing delta and copy summary (`RunsPanel`, `lib/diff.ts`).
 - [x] `SIG-03` Bug Capsule — **Done (Phase 7, 2026-12-26):** `.jssandbox` JSON export with redaction preview, workspace manifest/lockfile, recorded run/timeline and notes; import opens tab with recorded output or replays the run (`lib/capsule.ts`, `BugCapsuleDialog`, `CapsuleImportDialog`).
 - [x] `SIG-04` Standalone HTML Export — **Done (Phase 7, 2026-12-26):** browser bundle inlined into one offline HTML file with Preview/Code/Output toggles, save and reveal (`lib/exportHtml.ts`, `App.tsx`, `reveal_path`).
-- [ ] `SIG-05` Test & Benchmark Lab
-- [ ] `SIG-06` Runtime Matrix
+- [x] `SIG-05` Test & Benchmark Lab — **Done (Phase 8, 2026-12-26):** inline `test()`/`it()`/`describe()`/`expect()` and `bench()` harnesses in Node.js and Browser; Console Tests/Bench tabs with gutter markers, expected-vs-actual failures, Run all/current, Watch, benchmark tables, baselines and Markdown reports (`engine/runner.ts`, `webview.html`, `compiler.ts`, `LabPanel`, `lib/lab.ts`).
+- [x] `SIG-06` Runtime Matrix — **Done (Phase 8, 2026-12-26):** sequential isolated Node.js/Browser/Hybrid runs, status/output/duration cards, capability warnings, output diff, Markdown report and Run history recording (`RuntimeMatrixDialog`, `lib/headlessRun.ts`, `lib/matrix.ts`).
 - [ ] `SIG-07` Chatbook
 - [ ] `SIG-08` Project Mode *(partial groundwork: tabs have `filePath`, Open/Save/Save As)*
 - [ ] `SIG-09` Safe Mode
@@ -245,11 +249,11 @@ Notes:
 - [x] `DBG-01` Expression timeline — **Done (Phase 7, 2026-12-26):** instrumentation emits line/status/duration/output per top-level expression across Node.js, Browser and hybrid; Console Timeline tab jumps to the clicked line (`compiler.ts`, `runner.ts`, `webview.html`, `ConsolePane`).
 - [x] `DBG-02` Logpoints + Magic Comments — **Done (Phase 7, 2026-12-26):** `//?` magic comments evaluate across all runtimes and clicking the editor gutter toggles a logpoint `//?` comment with gutter glyph markers (`EditorPane`).
 - [x] `DBG-03` Console search and filters — **Done (Phase 7, 2026-12-26):** text/regex and level filters, pinning, repeated-log grouping, clear-group, copy and line jump for current-run output (`ConsolePane`); earlier runs are browsed in Run history/Run diff.
-- [ ] `DBG-04` Error explainer *(partial: compiler emits targeted hints for missing React resolution and Node built-ins in Browser runtime; no general error explainer)*
+- [x] `DBG-04` Error explainer — **Done (Phase 8, 2026-12-26):** offline rule-based cause, likely fixes, docs link and runnable suggestion (copy or open in a new tab) on Console error entries (`lib/errorExplainer.ts`, `ErrorExplainerCard`, `ConsolePane`).
 - [ ] `DBG-05` Async inspector
 - [ ] `DBG-06` Network inspector
 - [ ] `DBG-07` DOM inspector + element picker
-- [ ] `DBG-08` Value inspector 2.0 *(partial: static console inspection supports Map/Set/typed arrays/circular in browser; no expandable graph)*
+- [x] `DBG-08` Value inspector 2.0 — **Done (Phase 8, 2026-12-26):** bounded value graphs with expandable branches, circular-reference leaves, Map/Set/typed arrays/ArrayBuffer/DOM/Error/Date/RegExp/Promise nodes, truncation badges, custom formatters and graph-aware secret redaction (`shared/inspect.ts`, `ValueInspector`, `runner.ts`, `webview.html`, `lib/redact.ts`).
 - [ ] `DBG-09` Step debugger
 - [ ] `DBG-10` Exception breakpoints
 - [ ] `DBG-11` Coverage map
@@ -268,15 +272,15 @@ Notes:
 - [ ] `NB-09` Comments and annotations
 
 ### C. Testing and benchmarks (10)
-- [ ] `TST-01` Snapshot testing
+- [x] `TST-01` Snapshot testing — **Done (Phase 8, 2026-12-26):** one expected-output snapshot per tab, Console status chip, side-by-side diff on change, intentional Update, restore code and delete (`useSnapshots`, `SnapshotsPanel`, `lib/snapshot.ts`).
 - [ ] `TST-02` AI test generation
 - [ ] `TST-03` Property-based testing
 - [ ] `TST-04` API contract tests
 - [ ] `TST-05` Test matrix
-- [ ] `TST-06` Regression pins *(partial: pinned runs persist code/output and Run diff can compare fresh output against them; no one-click regression re-check flow)*
+- [x] `TST-06` Regression pins — **Done (Phase 8, 2026-12-26):** Run history's Regression pins tab re-checks one or all pinned input/output pairs in isolation with the active environment profile and shows pass/fail diffs (`RunsPanel`, `lib/regression.ts`, `lib/headlessRun.ts`).
 - [ ] `TST-07` Coverage report
 - [ ] `TST-08` Mutation testing lite
-- [ ] `TST-09` Benchmark baselines
+- [x] `TST-09` Benchmark baselines — **Done (Phase 8, 2026-12-26):** named baselines with runtime/app/Node/platform metadata and per-benchmark ops/sec deltas (`useBenchBaselines`, `LabPanel`, `lib/lab.ts`).
 - [ ] `TST-10` Test tags and filtering
 
 ### D. Data and APIs (10)
@@ -288,7 +292,7 @@ Notes:
 - [ ] `API-06` WebSocket/SSE console
 - [ ] `API-07` Local mock server
 - [ ] `API-08` SQLite playground
-- [ ] `API-09` Environment profiles *(partial: single enabled env-var set exists)*
+- [x] `API-09` Environment profiles — **Done (Phase 8, 2026-12-26):** named profiles with variables and Base URL (`API_BASE_URL`), switchable from Settings, the status-bar chip or command palette before the next run (`useEnvVars`, `SettingsDialog`, `StatusBar`).
 - [ ] `API-10` Response-to-type generator
 
 ### E. Projects and packages (12)
@@ -306,10 +310,10 @@ Notes:
 - [ ] `PRJ-12` File watcher + run on change
 
 ### F. Sharing, teaching and collaboration (9)
-- [ ] `SHR-01` Shareable `.jssandbox` snapshot *(partial: Bug Capsule exports code, settings subset, redacted environment, recorded output/timeline and manifest info as `.jssandbox`; import opens code/replays but does not restore settings/environment, and no notebook/workspace snapshot exists yet)*
+- [x] `SHR-01` Shareable `.jssandbox` snapshot — **Done (Phase 8, 2026-12-26):** version-2 snapshots add workspace tabs, validated settings subset, environment profiles/variables (secrets `[REDACTED]`) and optional output; export toggles sections with live preview and import restores tabs/settings/non-secret environment/recorded output or replays (`lib/capsule.ts`, `BugCapsuleDialog`, `CapsuleImportDialog`). Notebook mode does not exist yet.
 - [ ] `SHR-02` Gist/GitHub export
 - [ ] `SHR-03` Embed snippet/iframe *(partial: standalone HTML export produces a self-contained runnable file, not an embeddable snippet/iframe)*
-- [ ] `SHR-04` Copy run as Markdown *(partial: individual console entry copy and Run diff summary copy only)*
+- [x] `SHR-04` Copy run as Markdown — **Done (Phase 8, 2026-12-26):** Console **Copy MD** and Run history **Copy as Markdown** produce code, output, runtime, timing, workspace, environment keys, optional timeline and lab results with secrets redacted (`lib/markdown.ts`, `ConsolePane`, `RunsPanel`).
 - [ ] `SHR-05` Screenshot/GIF capture
 - [ ] `SHR-06` Local network live share
 - [ ] `SHR-07` Import from CodePen/JSFiddle/StackBlitz
@@ -345,7 +349,7 @@ Notes:
 - [ ] `UX-03` Detachable panels / multi-window
 - [ ] `UX-04` Custom layouts
 - [ ] `UX-05` High contrast and reduced motion *(partial: CSS honours `prefers-reduced-motion`; no high-contrast/accessible theme set or setting)*
-- [ ] `UX-06` Screen reader and keyboard audit *(partial: labels on most controls and keyboard-navigable Command Palette/Quick Open; no focus trap in `Modal.tsx`, tabs are clickable divs with no roving tabindex/keyboard handling)*
+- [x] `UX-06` Screen reader and keyboard audit — **Done (Phase 8, 2026-12-26):** focus traps with focus restore in Modal/Command Palette/Quick Open, roving-tabindex tabs with arrow/Home/End/F2 keys, `Ctrl/Cmd+Tab` and `Ctrl/Cmd+1..9` tab switching, skip link, labelled controls and visible focus outlines (`useFocusTrap`, `Modal`, `TabStrip`, `CommandPalette`, `QuickOpen`, `App.tsx`, `styles.css`).
 - [ ] `UX-07` Localization
 - [ ] `UX-08` VS Code theme/font import
 - [ ] `UX-09` Tray and global hotkey
@@ -358,7 +362,7 @@ Notes:
 - [ ] `TRU-02` Audit log
 - [ ] `TRU-03` Package safety check
 - [ ] `TRU-04` Encrypted workspace vault
-- [ ] `TRU-05` Full data export/import
+- [x] `TRU-05` Full data export/import — **Done (Phase 8, 2026-12-26):** Settings → Data exports every `jssandbox:` local-storage entry into one `jssandbox-backup` JSON archive; import validates, shows a summary confirmation dialog, replaces local keys and reloads (`lib/backup.ts`, `BackupImportDialog`, `SettingsDialog`, `App.tsx`). AI keys stay in the OS keychain.
 - [ ] `TRU-06` Offline indicator and guarantees
 
 ### K. Learning and community (5)
@@ -393,8 +397,9 @@ Notes:
 - [x] P2 runtime smoke in the rebuilt debug app confirmed `console.table` renders a table, `//?` magic comments log values, final variable initializers retain their value in async callbacks, and the Sponsor screenshot renders.
 - [x] Phase 4 checks: `cargo test --lib` passes 10 tests (update URL/checksum parsing, asset selection, conditional exports, provider keys, env flags); `scripts/prepare-node.mjs` passes `node --check` and rejects a deliberately corrupted archive against nodejs.org `SHASUMS256.txt`; `scripts/check-*.mjs` HTTP mock update feeds set the explicit insecure-update override and include checksums/digests.
 - [x] Phase 4 CSP runtime check in the rebuilt debug app: main-window external `fetch('https://example.com/')` is blocked by the `connect-src` CSP, while the browser preview runs `new Function('return 40 + 2')()`, fetches a local HTTP server, renders DOM, and the Node runtime plus Tauri app commands still work.
-- [x] Phase 5/7 local checks: `npm run lint` passes (typecheck + 10 instrumentation cases + `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings`); `npm test` passes 11 JS tests (compiler + library helpers); `npm run test:rust` passes 25 Rust tests; `npm run check:list` lists 41 checks and `npm run check -- versions compiler-instrumentation browser roadmap-p0` passes through the runner; `npm run smoke` passes (debug build + smoke script). The GitHub Actions workflow mirrors these local checks plus `npm run smoke` on Windows; it has been validated by file review and local equivalent commands, not yet by a remote Actions run.
+- [x] Phase 5/7/8 local checks: `npm run lint` passes (typecheck + 10 instrumentation cases + `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings`); `npm test` passes 22 JS tests (compiler + Phase 7 library helpers + Proof-wave helpers); `npm run test:rust` passes 25 Rust tests; `npm run check:list` lists 42 checks and `npm run check -- versions compiler-instrumentation browser roadmap-p0 proof-wave` passes through the runner; `npm run smoke` passes (debug build + smoke script). The GitHub Actions workflow mirrors these local checks plus `npm run smoke` on Windows; it has been validated by file review and local equivalent commands, not yet by a remote Actions run.
 - [x] Phase 7 P0-wave runtime check (`scripts/check-roadmap-p0.mjs`) in the rebuilt debug app: secret env value is shown as `[REDACTED]` in console output and absent from `jssandbox:runs.v1`; reload restores the code and output (crash recovery); Timeline lists expression rows; Run history restores code, persists a pin and shows diff columns; Console search/regex filter, repeated-log grouping and clear-group work; Bug Capsule preview redacts env values; Quick Open lists results; clicking the editor gutter toggles a `//?` logpoint. Unit tests cover line diff/hunk apply, redaction, standalone HTML template, capsule parsing and fuzzy scoring. The standalone HTML output was also opened offline in Edge (headless): Preview rendered the DOM, Output captured the console log and result, Code view displayed the source, and no network requests were made.
+- [x] Phase 8 Proof-wave runtime check (`scripts/check-proof-wave.mjs`) in the rebuilt debug app: Node and Browser lab tests/benchmarks produce pass/fail rows, expected-vs-actual output, gutter markers, Run current filtering, benchmark tables and saved baselines; snapshots save, diff and update; the error explainer opens with a runnable suggestion; the value inspector expands circular/Map/Set/typed-array values; the runtime matrix completes all three runtimes, records runs and diffs outputs; regression pins re-check in isolation and pass; environment profiles switch base URLs/variables per run; Copy MD produces a Markdown block; a version-2 `.jssandbox` workspace snapshot saves, imports and restores tabs/settings/non-secret environment; focus trap, focus restore, roving tabs and visible focus pass; full backup export/import restores data after a summary dialog and reload. Unit tests cover the new libraries and graph redaction.
 
 ---
 
@@ -411,4 +416,6 @@ Notes:
 6. **Release hygiene (Phase 6) — completed 2026-12-26**: committed the P0–P4 working tree as `8f03354`, committed Phase 5/6 changes separately, and left no uncommitted source changes or generated artifacts.
 7. **Roadmap P0 wave (Phase 7) — completed 2026-12-26**: implemented `SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01` and `UX-12` with Rust IPC support, focused unit tests, an E2E roadmap check, and README/CHANGELOG/ROADMAP/checklist updates. Follow-up overlap audit (2026-12-26) marked `SHR-08` as satisfied by the Bug Capsule redaction preview and annotated remaining partial groundwork (`SHR-01`, `SHR-03`, `SHR-04`, `TST-06`, `DBG-04`, `AI-08`, `PRJ-03`, `PRJ-10`, `UX-05`, `UX-06`).
    - Verified with `npm run typecheck`, `npm run test:all` (11 JS + 25 Rust tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- versions compiler-instrumentation browser roadmap-p0` and `npm run smoke`.
-8. **Roadmap remaining (open)**: 103 of 116 roadmap items remain unchecked; continue with the Proof wave (`SIG-05`, `SIG-06`, …) one area at a time.
+8. **Proof wave (Phase 8) — completed 2026-12-26**: implemented `SIG-05`, `SIG-06`, `TST-01/06/09`, `DBG-04/08`, `SHR-01/04`, `API-09`, `UX-06` and `TRU-05` with Rust runner event plumbing, 11 new JS tests, `scripts/check-proof-wave.mjs`, and README/CHANGELOG/ROADMAP/checklist updates.
+   - Verified with `npm run typecheck`, `npm test` (22 tests), `npm run test:rust` (25 tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- proof-wave`, and the existing debug-build E2E checks (`browser`, `roadmap-p0`, `features`, `settings-parity`, `settings-behavior`, `persistence`, `menu-actions`, `parity`, `editor`).
+9. **Roadmap remaining (open)**: 91 of 116 roadmap items remain unchecked; the next suggested theme is Chatbook (`SIG-07`, `NB-01/02/03/06`, `AI-02/03/04`, `SHR-02`).

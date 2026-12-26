@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { LogLevel, RunLocation, RunRequest } from '../../../shared/types'
+import type {
+  InspectNode,
+  LabBenchResult,
+  LabRecord,
+  LabTestResult,
+  LogLevel,
+  RunLocation,
+  RunRequest
+} from '../../../shared/types'
 import type { ConsoleEntry, TimelineEntry } from '../types'
 import { newId } from '../lib/storage'
 import { redactText } from '../lib/redact'
+import { redactInspectNode } from '../../../shared/inspect'
 
 export type { ConsoleEntry } from '../types'
 
@@ -17,6 +26,7 @@ interface BrowserPending {
   code: string
   env: Record<string, string>
   showUndefined: boolean
+  labLine?: number
 }
 
 interface RunOptions {
@@ -32,6 +42,8 @@ const BROWSER_TIMEOUT_MS = 20_000
 export function useRunner() {
   const [entries, setEntries] = useState<ConsoleEntry[]>([])
   const [timeline, setTimeline] = useState<TimelineEntry[]>([])
+  const [tests, setTests] = useState<LabTestResult[]>([])
+  const [benches, setBenches] = useState<LabBenchResult[]>([])
   const [state, setState] = useState<RunnerState>('idle')
   const [durationMs, setDurationMs] = useState<number | null>(null)
   const [marker, setMarker] = useState<RunMarker | null>(null)
@@ -39,6 +51,7 @@ export function useRunner() {
   const [hybridHtml, setHybridHtml] = useState('')
 
   const runIdRef = useRef<string | null>(null)
+  const acceptNextRunRef = useRef(false)
   const counterRef = useRef(0)
   const timelineCounterRef = useRef(0)
   const clearOnRunRef = useRef(true)
@@ -52,23 +65,55 @@ export function useRunner() {
   const browserPendingRef = useRef<BrowserPending | null>(null)
 
   const append = useCallback(
-    (kind: ConsoleEntry['kind'], text: string, title?: string, line?: number) => {
+    (
+      kind: ConsoleEntry['kind'],
+      text: string,
+      title?: string,
+      line?: number,
+      inspect?: InspectNode
+    ) => {
       const id = counterRef.current + 1
       counterRef.current = id
+      const secrets = redactRef.current
+      const safeInspect = inspect
+        ? redactInspectNode(inspect, (value) => redactText(value, secrets))
+        : undefined
       setEntries((previous) => [
         ...previous,
         {
           id,
           kind,
-          text: redactText(text, redactRef.current),
-          title: title ? redactText(title, redactRef.current) : title,
+          text: redactText(text, secrets),
+          title: title ? redactText(title, secrets) : title,
           line,
-          timestamp: Date.now()
+          timestamp: Date.now(),
+          inspect: safeInspect
         }
       ])
     },
     []
   )
+
+  const addLabRecord = useCallback((record: LabRecord) => {
+    const secrets = redactRef.current
+    if (record.kind === 'test') {
+      const safe: LabTestResult = {
+        ...record,
+        error: record.error ? redactText(record.error, secrets) : record.error,
+        expected: record.expected ? redactText(record.expected, secrets) : record.expected,
+        actual: record.actual ? redactText(record.actual, secrets) : record.actual
+      }
+      setTests((previous) => [...previous, safe])
+    } else {
+      setBenches((previous) => [
+        ...previous,
+        {
+          ...record,
+          error: record.error ? redactText(record.error, secrets) : record.error
+        }
+      ])
+    }
+  }, [])
 
   const pushTimeline = useCallback(
     (
@@ -114,6 +159,7 @@ export function useRunner() {
       clearBrowserTimeout()
       browserPendingRef.current = null
       runIdRef.current = null
+      acceptNextRunRef.current = false
       if (reload) reloadPreview()
     },
     [clearBrowserTimeout, reloadPreview]
@@ -122,11 +168,17 @@ export function useRunner() {
   useEffect(() => {
     const unsubscribe = window.jssandbox.onRunEvent((event) => {
       if (event.kind === 'started') {
+        // Isolated runs (runtime matrix, regression pins) share the native event
+        // channel; only accept a run started through this hook.
+        if (!acceptNextRunRef.current) return
+        acceptNextRunRef.current = false
         runIdRef.current = event.runId
         if (clearOnRunRef.current) {
           setEntries([])
           setTimeline([])
         }
+        setTests([])
+        setBenches([])
         setState('running')
         setDurationMs(null)
         setMarker(null)
@@ -142,7 +194,8 @@ export function useRunner() {
             event.level,
             event.text,
             undefined,
-            typeof event.line === 'number' ? event.line : undefined
+            typeof event.line === 'number' ? event.line : undefined,
+            event.inspect
           )
           break
         case 'clear':
@@ -150,8 +203,15 @@ export function useRunner() {
           setTimeline([])
           break
         case 'result':
-          if (autoLogRef.current) append('result', event.text, undefined, event.line)
+          if (autoLogRef.current) {
+            append('result', event.text, undefined, event.line, event.inspect)
+          }
           setDurationMs(event.durationMs)
+          break
+        case 'lab':
+          if (event.record && (event.record.kind === 'test' || event.record.kind === 'bench')) {
+            addLabRecord(event.record)
+          }
           break
         case 'timeline':
           pushTimeline(event.line, event.status, event.durationMs, event.text)
@@ -183,7 +243,7 @@ export function useRunner() {
     })
 
     return unsubscribe
-  }, [append, pushTimeline])
+  }, [addLabRecord, append, pushTimeline])
 
   useEffect(() => {
     const listener = (event: MessageEvent) => {
@@ -199,6 +259,8 @@ export function useRunner() {
             line?: number
             status?: string
             location?: RunLocation
+            inspect?: InspectNode
+            record?: LabRecord
           }
         | null
 
@@ -217,7 +279,8 @@ export function useRunner() {
             token: pending.token,
             code: pending.code,
             env: pending.env,
-            showUndefined: pending.showUndefined
+            showUndefined: pending.showUndefined,
+            labLine: pending.labLine ?? 0
           },
           '*'
         )
@@ -241,7 +304,8 @@ export function useRunner() {
               level,
               String(data.text ?? ''),
               undefined,
-              typeof data.line === 'number' ? data.line : undefined
+              typeof data.line === 'number' ? data.line : undefined,
+              data.inspect
             )
           }
           break
@@ -256,8 +320,14 @@ export function useRunner() {
               'result',
               String(data.text ?? ''),
               undefined,
-              typeof data.line === 'number' ? data.line : undefined
+              typeof data.line === 'number' ? data.line : undefined,
+              data.inspect
             )
+          }
+          break
+        case 'lab':
+          if (data.record && (data.record.kind === 'test' || data.record.kind === 'bench')) {
+            addLabRecord(data.record)
           }
           break
         case 'timeline':
@@ -302,7 +372,7 @@ export function useRunner() {
 
     window.addEventListener('message', listener)
     return () => window.removeEventListener('message', listener)
-  }, [append, clearBrowserTimeout, pushTimeline])
+  }, [addLabRecord, append, clearBrowserTimeout, pushTimeline])
 
   useEffect(() => {
     return () => {
@@ -327,6 +397,8 @@ export function useRunner() {
         setEntries([])
         setTimeline([])
       }
+      setTests([])
+      setBenches([])
       setState('running')
       setDurationMs(null)
       setMarker(null)
@@ -378,7 +450,8 @@ export function useRunner() {
         token,
         code: compiled.code,
         env: request.env ?? {},
-        showUndefined: options?.showUndefined === true
+        showUndefined: options?.showUndefined === true,
+        labLine: request.labLine
       }
       setPreviewToken(token)
 
@@ -420,8 +493,15 @@ export function useRunner() {
 
       stopBrowser(false)
       runIdRef.current = null
+      acceptNextRunRef.current = false
       setHybridHtml('')
-      await window.jssandbox.run(request)
+      acceptNextRunRef.current = true
+      try {
+        await window.jssandbox.run(request)
+      } catch (error) {
+        acceptNextRunRef.current = false
+        throw error
+      }
     },
     [runBrowser, stopBrowser]
   )
@@ -429,6 +509,7 @@ export function useRunner() {
   const cancel = useCallback(async () => {
     stopBrowser(true)
     runIdRef.current = null
+    acceptNextRunRef.current = false
     await window.jssandbox.cancel()
     setHybridHtml('')
     setState('idle')
@@ -437,9 +518,12 @@ export function useRunner() {
   const clear = useCallback(() => {
     stopBrowser(true)
     runIdRef.current = null
+    acceptNextRunRef.current = false
     void window.jssandbox.cancel()
     setEntries([])
     setTimeline([])
+    setTests([])
+    setBenches([])
     setHybridHtml('')
     setState('idle')
     setDurationMs(null)
@@ -459,6 +543,8 @@ export function useRunner() {
       state: RunnerState
       durationMs: number | null
       marker: RunMarker | null
+      tests?: LabTestResult[]
+      benches?: LabBenchResult[]
     }) => {
       counterRef.current = snapshot.entries.reduce((max, entry) => Math.max(max, entry.id), 0)
       timelineCounterRef.current = snapshot.timeline.reduce(
@@ -467,6 +553,8 @@ export function useRunner() {
       )
       setEntries(snapshot.entries)
       setTimeline(snapshot.timeline)
+      setTests(snapshot.tests ?? [])
+      setBenches(snapshot.benches ?? [])
       setState(snapshot.state)
       setDurationMs(snapshot.durationMs)
       setMarker(snapshot.marker)
@@ -485,6 +573,8 @@ export function useRunner() {
   return {
     entries,
     timeline,
+    tests,
+    benches,
     state,
     durationMs,
     marker,

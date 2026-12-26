@@ -1,4 +1,5 @@
 import type { ConsoleEntry, EnvVar } from '../types'
+import { redactInspectNode } from '../../../shared/inspect'
 
 export const REDACTED = '[REDACTED]'
 
@@ -19,10 +20,17 @@ export function redactText(text: string, secrets: string[]): string {
 }
 
 export function redactEntries(entries: ConsoleEntry[], secrets: string[]): ConsoleEntry[] {
-  if (secrets.length === 0) return entries.map((entry) => ({ ...entry }))
+  if (secrets.length === 0) {
+    return entries.map((entry) => ({
+      ...entry,
+      inspect: entry.inspect ? redactInspectNode(entry.inspect, (text) => text) : undefined
+    }))
+  }
+  const redact = (text: string) => redactText(text, secrets)
   return entries.map((entry) => ({
     ...entry,
-    text: redactText(entry.text, secrets),
-    title: entry.title ? redactText(entry.title, secrets) : entry.title
+    text: redact(entry.text),
+    title: entry.title ? redact(entry.title) : entry.title,
+    inspect: entry.inspect ? redactInspectNode(entry.inspect, redact) : undefined
   }))
 }

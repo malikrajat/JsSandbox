@@ -10,6 +10,8 @@ import {
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog'
 import type {
   AppInfo,
+  LabBenchResult,
+  LabTestResult,
   Language,
   Runtime,
   UpdateCheckResult,
@@ -19,20 +21,29 @@ import type {
 import { AboutDialog, type AboutTab } from './components/AboutDialog'
 import { ActivityBar } from './components/ActivityBar'
 import { AssistantPanel } from './components/AssistantPanel'
+import { BackupImportDialog } from './components/BackupImportDialog'
 import { BugCapsuleDialog } from './components/BugCapsuleDialog'
 import { CapsuleImportDialog } from './components/CapsuleImportDialog'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
-import { ConsolePane } from './components/ConsolePane'
-import { EditorPane, IGNORED_INLINE_CODES, markerCode } from './components/EditorPane'
+import { ConsolePane, type ConsoleView, type SnapshotBadgeStatus } from './components/ConsolePane'
+import {
+  EditorPane,
+  IGNORED_INLINE_CODES,
+  markerCode,
+  type TestGutterMarker
+} from './components/EditorPane'
 import { QuickOpen, type QuickOpenItem } from './components/QuickOpen'
 import { RunsPanel } from './components/RunsPanel'
+import { RuntimeMatrixDialog } from './components/RuntimeMatrixDialog'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { SnippetLibrary } from './components/SnippetLibrary'
+import { SnapshotsPanel } from './components/SnapshotsPanel'
 import { StatusBar } from './components/StatusBar'
 import { TabStrip } from './components/TabStrip'
 import { Toolbar } from './components/Toolbar'
 import { UpdatePrompt } from './components/UpdatePrompt'
 import { useAiConfig } from './hooks/useAiConfig'
+import { useBenchBaselines } from './hooks/useBenchBaselines'
 import { useEnvVars } from './hooks/useEnvVars'
 import { usePackageTypes } from './hooks/usePackageTypes'
 import { useRecentFiles } from './hooks/useRecentFiles'
@@ -40,10 +51,39 @@ import { useRunHistory } from './hooks/useRunHistory'
 import { useRunner, type RunnerState } from './hooks/useRunner'
 import { useSettings } from './hooks/useSettings'
 import { useSnippets } from './hooks/useSnippets'
+import { useSnapshots } from './hooks/useSnapshots'
 import { useTabs } from './hooks/useTabs'
-import { parseBugCapsule, type BugCapsule } from './lib/capsule'
+import {
+  buildCapsuleSnapshot,
+  parseBugCapsule,
+  redactCapsuleEnv,
+  settingsPatchFromCapsule,
+  type BugCapsule
+} from './lib/capsule'
+import {
+  applyBackupArchive,
+  buildBackupArchive,
+  parseBackupArchive,
+  type BackupArchive,
+  type BackupSummary
+} from './lib/backup'
 import { buildStandaloneHtml } from './lib/exportHtml'
 import { formatSnippet } from './lib/format'
+import { runIsolated, type IsolatedRunResult } from './lib/headlessRun'
+import {
+  findLabLine,
+  formatLabMarkdown,
+  labDeclarationAtCursor,
+  summarizeTests
+} from './lib/lab'
+import { formatRunAsMarkdown } from './lib/markdown'
+import {
+  checkRegressionPin,
+  formatRunOutput,
+  skippedPinCheck,
+  type PinCheckResult
+} from './lib/regression'
+import { compareSnapshot, snapshotFromRun } from './lib/snapshot'
 import {
   PROJECT_DOCS_URL,
   PROJECT_ISSUES_URL,
@@ -52,7 +92,7 @@ import {
   PROJECT_TWITTER_URL
 } from './lib/project'
 import { REDACTED, redactEntries, redactText, secretRedactionList } from './lib/redact'
-import { clamp, readJson, readString, writeJson, writeString } from './lib/storage'
+import { clamp, newId, readJson, readString, writeJson, writeString } from './lib/storage'
 import {
   DEFAULT_SETTINGS,
   LANGUAGE_LABELS,
@@ -192,16 +232,32 @@ export default function App() {
     reopenClosedTab,
     canReopenTab,
     renameTab,
-    openSnippet
+    openSnippet,
+    restoreTabs
   } = useTabs({
     defaultLanguage: settings.defaultLanguage,
     defaultRuntime: settings.defaultRuntime
   })
-  const { envVars, add: addEnv, update: updateEnv, remove: removeEnv } = useEnvVars()
+  const {
+    envVars,
+    envProfiles,
+    activeProfileId,
+    activeProfile,
+    add: addEnv,
+    update: updateEnv,
+    remove: removeEnv,
+    addProfile,
+    updateProfile,
+    removeProfile,
+    setActiveProfile,
+    importProfiles
+  } = useEnvVars()
   const { snippets, save: saveSnippet, remove: deleteSnippet } = useSnippets()
   const { config: aiConfig, update: updateAiConfig } = useAiConfig()
   const { runs, addRun, togglePin, removeRun, clearRuns } = useRunHistory()
   const { recentFiles, addRecentFile } = useRecentFiles()
+  const { snapshots, save: saveSnapshotRecord, remove: deleteSnapshotRecord } = useSnapshots()
+  const { baselines, save: saveBaseline, remove: deleteBaseline } = useBenchBaselines()
 
   const secretValues = useMemo(() => secretRedactionList(envVars), [envVars])
   const allEnvValues = useMemo(
@@ -239,7 +295,7 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null)
-  const [timelineView, setTimelineView] = useState(false)
+  const [consoleView, setConsoleView] = useState<ConsoleView>('console')
   const [runsOpen, setRunsOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [quickOpenOpen, setQuickOpenOpen] = useState(false)
@@ -250,6 +306,24 @@ export default function App() {
     path: string
     name: string
   } | null>(null)
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false)
+  const [matrixOpen, setMatrixOpen] = useState(false)
+  const [pendingBackup, setPendingBackup] = useState<{
+    archive: BackupArchive
+    summary: BackupSummary
+    fileName: string
+  } | null>(null)
+  const [activeBaselineId, setActiveBaselineId] = useState<string | null>(null)
+  const [labWatch, setLabWatch] = useState(
+    () => readString('jssandbox:lab-watch.v1', '0') === '1'
+  )
+  const timelineView = consoleView === 'timeline'
+  const setTimelineView = useCallback((updater: boolean | ((value: boolean) => boolean)) => {
+    setConsoleView((current) => {
+      const value = typeof updater === 'function' ? updater(current === 'timeline') : updater
+      return value ? 'timeline' : current === 'timeline' ? 'console' : current
+    })
+  }, [])
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true
   )
@@ -276,6 +350,8 @@ export default function App() {
   const {
     entries,
     timeline,
+    tests,
+    benches,
     state,
     durationMs,
     marker,
@@ -320,8 +396,12 @@ export default function App() {
         record[entry.key] = entry.value
       }
     }
+    const baseUrl = activeProfile.baseUrl.trim()
+    if (baseUrl && !Object.prototype.hasOwnProperty.call(record, 'API_BASE_URL')) {
+      record.API_BASE_URL = baseUrl
+    }
     return record
-  }, [envVars])
+  }, [activeProfile.baseUrl, envVars])
 
   const envCount = Object.keys(envRecord).length
   const envSignature = useMemo(
@@ -335,6 +415,69 @@ export default function App() {
     [activeId, language, runtime, cwd, envSignature]
   )
   const runKey = useMemo(() => makeRunKey(activeTab.code), [makeRunKey, activeTab.code])
+
+  const labTests = useMemo<LabTestResult[]>(
+    () =>
+      tests.map((result) => ({
+        ...result,
+        line: result.line ?? findLabLine(activeTab.code, result.name, 'test')
+      })),
+    [activeTab.code, tests]
+  )
+  const labBenches = useMemo<LabBenchResult[]>(
+    () =>
+      benches.map((result) => ({
+        ...result,
+        line: result.line ?? findLabLine(activeTab.code, result.name, 'bench')
+      })),
+    [activeTab.code, benches]
+  )
+  const currentTestLine = useMemo(
+    () => labDeclarationAtCursor(activeTab.code, cursor.line, 'test')?.line ?? null,
+    [activeTab.code, cursor.line]
+  )
+  const testMarkers = useMemo<TestGutterMarker[]>(
+    () =>
+      labTests
+        .filter((result) => result.line !== undefined)
+        .map((result) => ({
+          line: result.line!,
+          status: result.status,
+          message:
+            result.status === 'passed'
+              ? `✓ Test passed: ${result.name}`
+              : `✕ Test failed: ${result.name}${result.error ? ` — ${result.error}` : ''}`
+        })),
+    [labTests]
+  )
+  const hasRun = state === 'success' || state === 'error'
+  const currentOutput = useMemo(() => formatRunOutput(entries), [entries])
+  const activeSnapshot = useMemo(
+    () => snapshots.find((snapshot) => snapshot.tabId === activeTab.id) ?? null,
+    [activeTab.id, snapshots]
+  )
+  const snapshotComparison = useMemo(
+    () => compareSnapshot(activeSnapshot, currentOutput),
+    [activeSnapshot, currentOutput]
+  )
+  const snapshotBadgeStatus: SnapshotBadgeStatus = !activeSnapshot
+    ? 'missing'
+    : !hasRun
+      ? 'pending'
+      : snapshotComparison.status === 'match'
+        ? 'match'
+        : 'changed'
+  const testSummary = useMemo(() => summarizeTests(labTests), [labTests])
+
+  useEffect(() => {
+    if (activeBaselineId && !baselines.some((baseline) => baseline.id === activeBaselineId)) {
+      setActiveBaselineId(null)
+    }
+  }, [activeBaselineId, baselines])
+
+  useEffect(() => {
+    writeString('jssandbox:lab-watch.v1', labWatch ? '1' : '0')
+  }, [labWatch])
 
   useEffect(() => {
     let cancelled = false
@@ -780,13 +923,16 @@ export default function App() {
     runMetaRef.current = null
     const status = state
     const duration = durationMs ?? 0
-    const redactedEntries = redactEntries(entries, secretValues)
+    const redactedEntries = redactEntries(entries, secretValues).map((entry) => ({
+      ...entry,
+      inspect: undefined
+    }))
     const redactedTimeline = timeline.map((entry) => ({
       ...entry,
       text: entry.text ? redactText(entry.text, secretValues) : entry.text
     }))
     const baseRecord: Omit<RunRecord, 'id' | 'timestamp' | 'pinned' | 'packageHash'> = {
-      code: meta.code,
+      code: redactText(meta.code, secretValues),
       language: meta.language,
       runtime: meta.runtime,
       cwd: meta.cwd,
@@ -794,7 +940,9 @@ export default function App() {
       status,
       durationMs: duration,
       entries: redactedEntries,
-      timeline: redactedTimeline
+      timeline: redactedTimeline,
+      tests: tests.length > 0 ? tests : undefined,
+      benches: benches.length > 0 ? benches : undefined
     }
     void window.jssandbox
       .workspacePreview(meta.cwd)
@@ -805,12 +953,13 @@ export default function App() {
       .catch(() => {
         addRun(baseRecord)
       })
-  }, [addRun, durationMs, entries, secretValues, state, timeline])
+  }, [addRun, benches, durationMs, entries, secretValues, state, tests, timeline])
 
   const execute = useCallback(
-    async (options?: { force?: boolean }) => {
+    async (options?: { force?: boolean; focusLab?: 'tests' | 'bench'; labLine?: number }) => {
       if (!cwd || !activeTab.code.trim()) return
       if (!options?.force && lastRunKey.current === runKey) return
+      if (options?.focusLab) setConsoleView(options.focusLab)
 
       let codeToRun = activeTab.code
       if (settings.autoFormat) {
@@ -841,7 +990,8 @@ export default function App() {
             runtime: activeTab.runtime,
             env: envRecord,
             showUndefined: settings.showUndefined,
-            loopProtection: settings.loopProtection
+            loopProtection: settings.loopProtection,
+            labLine: options?.labLine
           },
           {
             clearOnRun: settings.clearOnRun,
@@ -892,6 +1042,35 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [activeTab.code, cwd, runKey, settings.autoRun, settings.autoFormat])
 
+  // Watch mode re-runs tests when auto-run is off; with auto-run on, every edit already reruns.
+  useEffect(() => {
+    if (!labWatch || settings.autoRun || !cwd || !activeTab.code.trim()) return
+    const timer = window.setTimeout(() => {
+      void executeRef.current({ force: true, focusLab: 'tests' })
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [activeTab.code, cwd, labWatch, settings.autoRun])
+
+  const runTests = useCallback(
+    (mode: 'all' | 'current') => {
+      let labLine: number | undefined
+      if (mode === 'current') {
+        const declaration = labDeclarationAtCursor(activeTab.code, cursor.line, 'test')
+        if (!declaration) {
+          showToast('Place the cursor on or below a test() call first.', 'error')
+          return
+        }
+        labLine = declaration.line
+      }
+      void executeRef.current({ force: true, focusLab: 'tests', labLine })
+    },
+    [activeTab.code, cursor.line, showToast]
+  )
+
+  const runBenchmarks = useCallback(() => {
+    void executeRef.current({ force: true, focusLab: 'bench' })
+  }, [])
+
   const openSettings = useCallback((section: SettingsSection) => {
     setSettingsSection(section)
     setSettingsOpen(true)
@@ -940,8 +1119,11 @@ export default function App() {
         runsOpen ||
         capsuleOpen ||
         pendingCapsule !== null ||
+        pendingBackup !== null ||
         paletteOpen ||
-        quickOpenOpen
+        quickOpenOpen ||
+        snapshotsOpen ||
+        matrixOpen
       ) {
         return
       }
@@ -954,6 +1136,24 @@ export default function App() {
       const consume = () => {
         event.preventDefault()
         event.stopPropagation()
+      }
+
+      if (modifier && event.key === 'Tab' && tabs.length > 1) {
+        consume()
+        const index = Math.max(0, tabs.findIndex((tab) => tab.id === activeId))
+        const step = event.shiftKey ? -1 : 1
+        const next = tabs[(index + step + tabs.length) % tabs.length]
+        selectTab(next.id)
+        return
+      }
+
+      if (modifier && !event.shiftKey && !event.altKey && /^[1-9]$/.test(event.key)) {
+        const index = Number(event.key) - 1
+        if (index < tabs.length) {
+          consume()
+          selectTab(tabs[index].id)
+          return
+        }
       }
 
       if (event.key === 'F11') {
@@ -1128,16 +1328,21 @@ export default function App() {
     handleOpenFile,
     handleSaveFile,
     handleToggleMagicComment,
+    matrixOpen,
     nudgeFontSize,
     openSettings,
     paletteOpen,
+    pendingBackup,
     pendingCapsule,
     quickOpenOpen,
     reopenClosedTab,
     runEditorCommand,
     runsOpen,
+    selectTab,
     settingsOpen,
+    snapshotsOpen,
     snippetsOpen,
+    tabs,
     updateOpen,
     updateSettings
   ])
@@ -1321,7 +1526,9 @@ export default function App() {
         timeline: record.timeline,
         state: record.status,
         durationMs: record.durationMs,
-        marker: null
+        marker: null,
+        tests: record.tests,
+        benches: record.benches
       })
       lastRunKey.current = null
       showToast('Restored code and output from run history.')
@@ -1330,12 +1537,12 @@ export default function App() {
   )
 
   const handleCopySummary = useCallback(
-    async (text: string) => {
+    async (text: string, message = 'Diff summary copied.') => {
       try {
         await navigator.clipboard.writeText(text)
-        showToast('Diff summary copied.')
+        showToast(message)
       } catch {
-        showToast('Could not copy the diff summary.', 'error')
+        showToast('Could not copy to the clipboard.', 'error')
       }
     },
     [showToast]
@@ -1364,111 +1571,157 @@ export default function App() {
     [addRecentFile, addTab, clear, settings.defaultRuntime, showToast]
   )
 
-  const openBugCapsuleExport = useCallback(async () => {
-    try {
-      const preview = await window.jssandbox.workspacePreview(cwd).catch(
-        () => ({}) as WorkspacePreview
-      )
-      const latest = runs[0] ?? null
-      const capsuleEntries = redactEntries(latest ? latest.entries : entries, allEnvValues)
-      const capsuleTimeline = (latest ? latest.timeline : timeline).map((entry) => ({
-        ...entry,
-        text: entry.text ? redactText(entry.text, allEnvValues) : entry.text
-      }))
-      const status = latest
-        ? latest.status
-        : state === 'error'
-          ? 'error'
-          : state === 'success'
-            ? 'success'
-            : null
-      const capsule: Omit<BugCapsule, 'notes'> = {
-        format: 'jssandbox-capsule',
-        version: 1,
-        createdAt: new Date().toISOString(),
-        app: {
-          version: appInfo?.version ?? 'unknown',
-          tauri: appInfo?.tauri ?? 'unknown',
-          node: appInfo?.node ?? 'unknown',
-          webview: appInfo?.webview ?? 'unknown',
-          platform: appInfo?.platform ?? 'unknown'
-        },
-        code: redactText(latest ? latest.code : activeTab.code, allEnvValues),
-        language: latest?.language ?? activeTab.language,
-        runtime: latest?.runtime ?? activeTab.runtime,
-        cwd: latest?.cwd ?? cwd,
-        settings: {
-          theme: settings.theme,
-          themeMode: settings.themeMode,
-          defaultRuntime: settings.defaultRuntime,
-          defaultLanguage: settings.defaultLanguage,
-          autoRun: settings.autoRun,
-          showUndefined: settings.showUndefined,
-          loopProtection: settings.loopProtection
-        },
-        workspace:
-          preview.packageJson || preview.packageLock || preview.packageManager
-            ? {
-                packageManager: preview.packageManager,
-                packageJson: preview.packageJson,
-                packageLock: preview.packageLock
-              }
-            : undefined,
-        environment: Object.fromEntries(
-          envVars
-            .filter((entry) => entry.key.trim())
-            .map((entry) => [entry.key.trim(), REDACTED])
-        ),
-        run:
-          status !== null
-            ? {
-                timestamp: latest?.timestamp ?? Date.now(),
-                status,
-                durationMs: latest?.durationMs ?? durationMs ?? 0,
-                entries: capsuleEntries,
-                timeline: capsuleTimeline
-              }
-            : undefined
-      }
-      setCapsuleBase(capsule)
-      setCapsuleOpen(true)
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), 'error')
-    }
-  }, [
-    activeTab.code,
-    activeTab.language,
-    activeTab.runtime,
-    allEnvValues,
-    appInfo,
-    cwd,
-    durationMs,
-    entries,
-    envVars,
-    runs,
-    settings,
-    showToast,
-    state,
-    timeline
-  ])
-
-  const handleExportCapsule = useCallback(
-    async (notes: string) => {
-      if (!capsuleBase) return
+  const openBugCapsuleExport = useCallback(
+    async (scope: 'capsule' | 'workspace' = 'capsule') => {
       try {
-        const result = await window.jssandbox.saveFile({
-          suggestedName: `JsSandbox-${appInfo?.version ?? '3.0.0'}-capsule.jssandbox`,
-          content: JSON.stringify({ ...capsuleBase, notes }, null, 2)
+        const preview = await window.jssandbox.workspacePreview(cwd).catch(
+          () => ({}) as WorkspacePreview
+        )
+        const latest = runs[0] ?? null
+        const capsuleEntries = redactEntries(
+          latest ? latest.entries : entries,
+          allEnvValues
+        ).map((entry) => ({ ...entry, inspect: undefined }))
+        const capsuleTimeline = (latest ? latest.timeline : timeline).map((entry) => ({
+          ...entry,
+          text: entry.text ? redactText(entry.text, allEnvValues) : entry.text
+        }))
+        const status = latest
+          ? latest.status
+          : state === 'error'
+            ? 'error'
+            : state === 'success'
+              ? 'success'
+              : null
+        const activeIndex = Math.max(
+          0,
+          tabs.findIndex((tab) => tab.id === activeTab.id)
+        )
+        const exportTabs =
+          scope === 'workspace'
+            ? tabs.map((tab) => ({
+                name: tab.name,
+                code: redactText(tab.code, allEnvValues),
+                language: tab.language,
+                runtime: tab.runtime,
+                preview: tab.preview
+              }))
+            : [
+                {
+                  name: activeTab.name,
+                  code: redactText(activeTab.code, allEnvValues),
+                  language: activeTab.language,
+                  runtime: activeTab.runtime,
+                  preview: activeTab.preview
+                }
+              ]
+        const exportTabIndex = scope === 'workspace' ? activeIndex : 0
+        const profileIndex = Math.max(
+          0,
+          envProfiles.findIndex((profile) => profile.id === activeProfileId)
+        )
+        const snapshot = buildCapsuleSnapshot({
+          settings,
+          tabs: exportTabs,
+          activeTabIndex: exportTabIndex,
+          envProfiles: envProfiles.map((profile) => ({
+            name: profile.name,
+            baseUrl: profile.baseUrl,
+            vars: redactCapsuleEnv(profile.vars).map((entry) => ({
+              ...entry,
+              key: entry.key,
+              secret: entry.secret,
+              enabled: entry.enabled,
+              value: entry.value
+            }))
+          })),
+          activeProfileIndex: profileIndex
         })
-        if (!result) return
-        setCapsuleOpen(false)
-        addRecentFile(result.path)
-        showToast(`Saved bug capsule ${result.name}.`)
+        const envKeys = [
+          ...new Set(
+            envProfiles.flatMap((profile) => [
+              ...(profile.baseUrl.trim() ? ['API_BASE_URL'] : []),
+              ...profile.vars.filter((entry) => entry.key.trim()).map((entry) => entry.key.trim())
+            ])
+          )
+        ]
+        const capsule: Omit<BugCapsule, 'notes'> = {
+          format: 'jssandbox-capsule',
+          version: 2,
+          createdAt: new Date().toISOString(),
+          app: {
+            version: appInfo?.version ?? 'unknown',
+            tauri: appInfo?.tauri ?? 'unknown',
+            node: appInfo?.node ?? 'unknown',
+            webview: appInfo?.webview ?? 'unknown',
+            platform: appInfo?.platform ?? 'unknown'
+          },
+          code: redactText(latest ? latest.code : activeTab.code, allEnvValues),
+          language: latest?.language ?? activeTab.language,
+          runtime: latest?.runtime ?? activeTab.runtime,
+          cwd: latest?.cwd ?? cwd,
+          workspace:
+            preview.packageJson || preview.packageLock || preview.packageManager
+              ? {
+                  packageManager: preview.packageManager,
+                  packageJson: preview.packageJson,
+                  packageLock: preview.packageLock
+                }
+              : undefined,
+          environment: Object.fromEntries(envKeys.map((key) => [key, REDACTED])),
+          run:
+            status !== null
+              ? {
+                  timestamp: latest?.timestamp ?? Date.now(),
+                  status,
+                  durationMs: latest?.durationMs ?? durationMs ?? 0,
+                  entries: capsuleEntries,
+                  timeline: capsuleTimeline
+                }
+              : undefined,
+          ...snapshot
+        }
+        setCapsuleBase(capsule)
+        setCapsuleOpen(true)
       } catch (error) {
         showToast(error instanceof Error ? error.message : String(error), 'error')
       }
     },
-    [addRecentFile, appInfo?.version, capsuleBase, showToast]
+    [
+      activeProfileId,
+      activeTab,
+      allEnvValues,
+      appInfo,
+      cwd,
+      durationMs,
+      entries,
+      envProfiles,
+      runs,
+      settings,
+      showToast,
+      state,
+      tabs,
+      timeline
+    ]
+  )
+
+  const handleExportCapsule = useCallback(
+    async (capsule: BugCapsule) => {
+      try {
+        const kind = capsule.tabs && capsule.tabs.length > 1 ? 'snapshot' : 'capsule'
+        const result = await window.jssandbox.saveFile({
+          suggestedName: `JsSandbox-${appInfo?.version ?? '3.0.0'}-${kind}.jssandbox`,
+          content: JSON.stringify(capsule, null, 2)
+        })
+        if (!result) return
+        setCapsuleOpen(false)
+        addRecentFile(result.path)
+        showToast(`Saved .jssandbox ${kind} ${result.name}.`)
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error')
+      }
+    },
+    [addRecentFile, appInfo?.version, showToast]
   )
 
   const handleImportCapsule = useCallback(async () => {
@@ -1477,7 +1730,7 @@ export default function App() {
       if (!file) return
       const capsule = parseBugCapsule(file.content)
       if (!capsule) {
-        showToast('That file is not a valid JsSandbox bug capsule.', 'error')
+        showToast('That file is not a valid JsSandbox capsule or snapshot.', 'error')
         return
       }
       setPendingCapsule({ capsule, path: file.path, name: file.name })
@@ -1487,48 +1740,385 @@ export default function App() {
   }, [showToast])
 
   const openCapsule = useCallback(
-    (replay: boolean) => {
+    (mode: 'open' | 'restore' | 'replay') => {
       if (!pendingCapsule) return
       const { capsule, path, name } = pendingCapsule
       clear()
       lastRunKey.current = null
-      skipTabClearRef.current = true
-      addTab({
-        name:
-          capsule.notes.trim().slice(0, 48) ||
-          name.replace(/\.jssandbox$/i, '') ||
-          'Bug capsule',
-        code: capsule.code,
-        language: capsule.language,
-        runtime: capsule.runtime,
-        preview: capsule.runtime !== 'node'
-      })
-      if (path) addRecentFile(path)
-      if (!replay && capsule.run) {
-        restoreSnapshot({
-          entries: capsule.run.entries,
-          timeline: capsule.run.timeline,
-          state: capsule.run.status,
-          durationMs: capsule.run.durationMs,
-          marker: null
-        })
-      }
       setPendingCapsule(null)
-      if (replay) {
-        showToast(`Imported ${name} — replaying the run…`)
-        window.setTimeout(() => {
-          void executeRef.current({ force: true })
-        }, 90)
-      } else {
+      if (path) addRecentFile(path)
+
+      if (mode === 'open') {
+        skipTabClearRef.current = true
+        addTab({
+          name:
+            capsule.notes.trim().slice(0, 48) ||
+            name.replace(/\.jssandbox$/i, '') ||
+            'Bug capsule',
+          code: capsule.code,
+          language: capsule.language,
+          runtime: capsule.runtime,
+          preview: capsule.runtime !== 'node'
+        })
+        if (capsule.run) {
+          restoreSnapshot({
+            entries: capsule.run.entries,
+            timeline: capsule.run.timeline,
+            state: capsule.run.status,
+            durationMs: capsule.run.durationMs,
+            marker: null
+          })
+        }
         showToast(
           capsule.run
-            ? `Imported bug capsule from ${name} with its recorded output.`
-            : `Imported bug capsule from ${name}.`
+            ? `Imported code from ${name} with its recorded output.`
+            : `Imported code from ${name}.`
+        )
+        return
+      }
+
+      const settingsPatch = settingsPatchFromCapsule(capsule.settings)
+      if (Object.keys(settingsPatch).length > 0) updateSettings(settingsPatch)
+      if (capsule.environmentProfiles && capsule.environmentProfiles.length > 0) {
+        importProfiles(capsule.environmentProfiles, capsule.activeProfileIndex ?? 0)
+      } else if (capsule.environmentVariables && capsule.environmentVariables.length > 0) {
+        importProfiles(
+          [
+            {
+              name: 'Imported snapshot',
+              baseUrl: '',
+              vars: capsule.environmentVariables.map((entry) => ({
+                key: entry.key,
+                value: entry.value,
+                enabled: entry.enabled,
+                secret: entry.secret
+              }))
+            }
+          ],
+          0
         )
       }
+      skipTabClearRef.current = true
+      if (capsule.tabs && capsule.tabs.length > 0) {
+        restoreTabs(capsule.tabs, capsule.activeTabIndex ?? 0)
+      } else {
+        addTab({
+          name:
+            capsule.notes.trim().slice(0, 48) ||
+            name.replace(/\.jssandbox$/i, '') ||
+            'Bug capsule',
+          code: capsule.code,
+          language: capsule.language,
+          runtime: capsule.runtime,
+          preview: capsule.runtime !== 'node'
+        })
+      }
+      if (mode === 'restore') {
+        if (capsule.run) {
+          restoreSnapshot({
+            entries: capsule.run.entries,
+            timeline: capsule.run.timeline,
+            state: capsule.run.status,
+            durationMs: capsule.run.durationMs,
+            marker: null
+          })
+        }
+        showToast(`Restored snapshot from ${name}.`)
+      } else {
+        showToast(`Restored snapshot from ${name} — replaying the active tab…`)
+        window.setTimeout(() => {
+          void executeRef.current({ force: true })
+        }, 160)
+      }
     },
-    [addRecentFile, addTab, clear, pendingCapsule, restoreSnapshot, showToast]
+    [
+      addRecentFile,
+      addTab,
+      clear,
+      importProfiles,
+      pendingCapsule,
+      restoreSnapshot,
+      restoreTabs,
+      showToast,
+      updateSettings
+    ]
   )
+
+  const handleCopyRunMarkdown = useCallback(async () => {
+    const status =
+      state === 'error' ? 'error' : state === 'success' ? 'success' : state === 'running' ? 'running' : 'idle'
+    const markdown = formatRunAsMarkdown({
+      name: activeTab.name,
+      code: redactText(activeTab.code, secretValues),
+      language: activeTab.language,
+      runtime: activeTab.runtime,
+      status,
+      durationMs,
+      timestamp: Date.now(),
+      cwd,
+      envKeys: Object.keys(envRecord),
+      entries: redactEntries(entries, secretValues),
+      timeline,
+      tests: labTests,
+      benches: labBenches,
+      includeTimeline: true
+    })
+    try {
+      await navigator.clipboard.writeText(markdown)
+      showToast('Run copied as Markdown.')
+    } catch {
+      showToast('Could not copy the run.', 'error')
+    }
+  }, [
+    activeTab.code,
+    activeTab.language,
+    activeTab.name,
+    activeTab.runtime,
+    benches,
+    cwd,
+    durationMs,
+    entries,
+    envRecord,
+    labBenches,
+    labTests,
+    secretValues,
+    showToast,
+    state,
+    timeline
+  ])
+
+  const handleCopyLabReport = useCallback(async () => {
+    const markdown = formatLabMarkdown(labTests, labBenches, {
+      title: activeTab.name,
+      runtime: activeTab.runtime,
+      language: activeTab.language,
+      cwd,
+      timestamp: Date.now()
+    })
+    try {
+      await navigator.clipboard.writeText(markdown)
+      showToast('Lab report copied as Markdown.')
+    } catch {
+      showToast('Could not copy the lab report.', 'error')
+    }
+  }, [activeTab.language, activeTab.name, activeTab.runtime, cwd, labBenches, labTests, showToast])
+
+  const handleSaveSnapshot = useCallback(
+    (mode: 'save' | 'update') => {
+      if (!hasRun) {
+        showToast('Run the snippet before saving an output snapshot.', 'error')
+        return
+      }
+      const record = snapshotFromRun({
+        id: activeSnapshot?.id ?? newId(),
+        tabId: activeTab.id,
+        name: activeTab.name,
+        previous: activeSnapshot ?? undefined,
+        record: {
+          code: activeTab.code,
+          language: activeTab.language,
+          runtime: activeTab.runtime,
+          status: state === 'error' ? 'error' : 'success',
+          durationMs: durationMs ?? 0,
+          entries
+        }
+      })
+      saveSnapshotRecord(record)
+      showToast(
+        mode === 'update'
+          ? `Updated the output snapshot for ${activeTab.name}.`
+          : `Saved the expected output for ${activeTab.name}.`
+      )
+    },
+    [
+      activeSnapshot,
+      activeTab,
+      durationMs,
+      entries,
+      hasRun,
+      saveSnapshotRecord,
+      showToast,
+      state
+    ]
+  )
+
+  const handleDeleteSnapshot = useCallback(
+    (id: string) => {
+      deleteSnapshotRecord(id)
+      showToast('Deleted snapshot.')
+    },
+    [deleteSnapshotRecord, showToast]
+  )
+
+  const handleRestoreSnapshotCode = useCallback(
+    (snapshot: (typeof snapshots)[number]) => {
+      clear()
+      lastRunKey.current = null
+      updateActive({
+        code: snapshot.code,
+        language: snapshot.language,
+        runtime: snapshot.runtime,
+        preview: snapshot.runtime !== 'node'
+      })
+      setSnapshotsOpen(false)
+      showToast(`Restored code from the snapshot for ${snapshot.name}.`)
+    },
+    [clear, showToast, updateActive]
+  )
+
+  const handleCreateBaseline = useCallback(
+    (label: string) => {
+      if (labBenches.length === 0) {
+        showToast('Run a benchmark before saving a baseline.', 'error')
+        return
+      }
+      const baseline = saveBaseline({
+        label,
+        runtime: activeTab.runtime,
+        appVersion: appInfo?.version,
+        nodeVersion: appInfo?.node,
+        platform: appInfo?.platform,
+        results: labBenches
+      })
+      setActiveBaselineId(baseline.id)
+      showToast(`Saved benchmark baseline "${baseline.label}".`)
+    },
+    [activeTab.runtime, appInfo, labBenches, saveBaseline, showToast]
+  )
+
+  const openRuntimeMatrix = useCallback(() => {
+    void (async () => {
+      await cancel()
+      setMatrixOpen(true)
+    })()
+  }, [cancel])
+
+  const handleRecordMatrixRun = useCallback(
+    (
+      result: IsolatedRunResult,
+      context: { code: string; language: Language; cwd: string; envKeys: string[] }
+    ) => {
+      const baseRecord: Omit<RunRecord, 'id' | 'timestamp' | 'pinned' | 'packageHash'> = {
+        code: redactText(context.code, secretValues),
+        language: context.language,
+        runtime: result.runtime,
+        cwd: context.cwd,
+        envKeys: context.envKeys,
+        status: result.status,
+        durationMs: result.durationMs,
+        entries: result.entries,
+        timeline: result.timeline
+      }
+      void window.jssandbox
+        .workspacePreview(context.cwd)
+        .then((preview) => {
+          const manifest = `${preview.packageJson ?? ''}\n${preview.packageLock ?? ''}`
+          addRun({ ...baseRecord, packageHash: manifest.trim() ? simpleHash(manifest) : undefined })
+        })
+        .catch(() => addRun(baseRecord))
+    },
+    [addRun, secretValues]
+  )
+
+  const handleTrySuggestion = useCallback(
+    (suggestion: string) => {
+      addTab({
+        name: 'Error suggestion',
+        code: suggestion,
+        language: 'javascript',
+        runtime: 'node',
+        preview: false
+      })
+      setConsoleView('console')
+      showToast('Opened the runnable suggestion in a new tab.')
+    },
+    [addTab, showToast]
+  )
+
+  const handleRecheckPins = useCallback(
+    async (pinsToCheck: RunRecord[]): Promise<PinCheckResult[]> => {
+      await cancel()
+      const results: PinCheckResult[] = []
+      for (const pin of pinsToCheck) {
+        if (!pin.code.trim()) {
+          results.push(skippedPinCheck(pin, 'This pin has no code to run.'))
+          continue
+        }
+        try {
+          const result = await runIsolated({
+            code: pin.code,
+            language: pin.language,
+            runtime: pin.runtime,
+            cwd: pin.cwd || cwd,
+            env: envRecord,
+            showUndefined: settings.showUndefined,
+            loopProtection: settings.loopProtection,
+            redactValues: secretValues,
+            timeoutMs: 30_000
+          })
+          results.push(
+            checkRegressionPin(pin, {
+              status: result.status,
+              durationMs: result.durationMs,
+              entries: result.entries,
+              error: result.error
+            })
+          )
+        } catch (error) {
+          results.push(
+            skippedPinCheck(pin, error instanceof Error ? error.message : String(error))
+          )
+        }
+      }
+      return results
+    },
+    [cancel, cwd, envRecord, secretValues, settings.loopProtection, settings.showUndefined]
+  )
+
+  const handleExportData = useCallback(async () => {
+    try {
+      const archive = buildBackupArchive(localStorage, { appVersion: appInfo?.version })
+      const stamp = new Date().toISOString().slice(0, 10)
+      const result = await window.jssandbox.saveFile({
+        suggestedName: `JsSandbox-backup-${stamp}.json`,
+        content: JSON.stringify(archive, null, 2)
+      })
+      if (!result) return
+      addRecentFile(result.path)
+      showToast(
+        `Exported ${Object.keys(archive.entries).length} local data sets to ${result.name}.`
+      )
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [addRecentFile, appInfo?.version, showToast])
+
+  const handleImportData = useCallback(async () => {
+    try {
+      const file = await window.jssandbox.openFile()
+      if (!file) return
+      const parsed = parseBackupArchive(file.content, appInfo?.version)
+      if (!parsed.ok) {
+        showToast(parsed.error, 'error')
+        return
+      }
+      setPendingBackup({
+        archive: parsed.archive,
+        summary: parsed.summary,
+        fileName: file.name
+      })
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [appInfo?.version, showToast])
+
+  const handleConfirmImportData = useCallback(() => {
+    if (!pendingBackup) return
+    const count = applyBackupArchive(localStorage, pendingBackup.archive)
+    setPendingBackup(null)
+    showToast(`Restored ${count} data sets. Reloading…`)
+    window.setTimeout(() => window.location.reload(), 450)
+  }, [pendingBackup, showToast])
 
   const handleExportHtml = useCallback(async () => {
     if (!activeTab.code.trim()) {
@@ -1602,6 +2192,10 @@ export default function App() {
       pickDirectory: () => void handlePickDirectory(),
       format: () => void handleFormat(),
       createSnippet: () => setSnippetsOpen(true),
+      runTests: () => runTests('all'),
+      runBenchmarks,
+      runMatrix: openRuntimeMatrix,
+      copyRunMarkdown: () => void handleCopyRunMarkdown(),
 
       openPackages: () => openSettings('packages'),
       openEnvironment: () => openSettings('environment'),
@@ -1609,9 +2203,13 @@ export default function App() {
       openPalette: () => setPaletteOpen(true),
       openQuickOpen: () => setQuickOpenOpen(true),
       openRuns: () => setRunsOpen(true),
-      exportCapsule: () => void openBugCapsuleExport(),
+      openSnapshots: () => setSnapshotsOpen(true),
+      exportCapsule: () => void openBugCapsuleExport('capsule'),
       importCapsule: () => void handleImportCapsule(),
+      exportSnapshot: () => void openBugCapsuleExport('workspace'),
       exportHtml: () => void handleExportHtml(),
+      exportData: () => void handleExportData(),
+      importData: () => void handleImportData(),
       toggleTimeline: () => setTimelineView((value) => !value),
 
       actualSize: () => updateSettings({ fontSize: DEFAULT_SETTINGS.fontSize }),
@@ -1674,6 +2272,55 @@ export default function App() {
       group: 'Run',
       shortcut: `${modifier}+Shift+R`,
       run: () => void cancel()
+    },
+    {
+      id: 'run-tests',
+      title: 'Run all tests',
+      group: 'Lab',
+      keywords: 'test expect lab',
+      run: () => runTests('all')
+    },
+    {
+      id: 'run-current-test',
+      title: 'Run test at cursor',
+      group: 'Lab',
+      keywords: 'test current line',
+      run: () => runTests('current')
+    },
+    {
+      id: 'run-benchmarks',
+      title: 'Run benchmarks',
+      group: 'Lab',
+      keywords: 'bench benchmark performance',
+      run: runBenchmarks
+    },
+    {
+      id: 'toggle-test-watch',
+      title: labWatch ? 'Turn test watch mode off' : 'Turn test watch mode on',
+      group: 'Lab',
+      keywords: 'watch tests auto',
+      run: () => setLabWatch((value) => !value)
+    },
+    {
+      id: 'runtime-matrix',
+      title: 'Run runtime matrix',
+      group: 'Lab',
+      keywords: 'node browser hybrid compare matrix',
+      run: openRuntimeMatrix
+    },
+    {
+      id: 'copy-run-markdown',
+      title: 'Copy run as Markdown',
+      group: 'Share',
+      keywords: 'markdown export clipboard',
+      run: () => void handleCopyRunMarkdown()
+    },
+    {
+      id: 'copy-lab-report',
+      title: 'Copy lab report as Markdown',
+      group: 'Share',
+      keywords: 'tests benchmarks markdown report',
+      run: () => void handleCopyLabReport()
     },
     {
       id: 'clear',
@@ -1764,14 +2411,52 @@ export default function App() {
       run: () => openSettings('environment')
     },
     {
+      id: 'snapshots',
+      title: 'Open output snapshots',
+      group: 'Lab',
+      keywords: 'snapshot expected output diff',
+      run: () => setSnapshotsOpen(true)
+    },
+    {
+      id: 'save-snapshot',
+      title: 'Save or update output snapshot',
+      group: 'Lab',
+      keywords: 'snapshot expected output',
+      run: () => {
+        if (hasRun) {
+          setSnapshotsOpen(true)
+        } else {
+          setConsoleView('console')
+          setSnapshotsOpen(true)
+        }
+      }
+    },
+    ...envProfiles.map((profile) => ({
+      id: `env-profile-${profile.id}`,
+      title: `Switch environment profile: ${profile.name || 'Untitled'}`,
+      group: 'Run',
+      keywords: 'env environment profile dev staging prod',
+      run: () => {
+        setActiveProfile(profile.id)
+        showToast(`Environment profile: ${profile.name || 'Untitled'}`)
+      }
+    })),
+    {
       id: 'export-capsule',
       title: 'Export bug capsule',
       group: 'Share',
-      run: () => void openBugCapsuleExport()
+      run: () => void openBugCapsuleExport('capsule')
+    },
+    {
+      id: 'export-snapshot',
+      title: 'Export workspace .jssandbox snapshot',
+      group: 'Share',
+      keywords: 'workspace tabs settings environment snapshot capsule',
+      run: () => void openBugCapsuleExport('workspace')
     },
     {
       id: 'import-capsule',
-      title: 'Import bug capsule',
+      title: 'Import bug capsule or snapshot',
       group: 'Share',
       run: () => void handleImportCapsule()
     },
@@ -1781,7 +2466,21 @@ export default function App() {
       group: 'Share',
       run: () => void handleExportHtml()
     },
-    ...(['general', 'editor', 'formatting', 'appearance', 'environment', 'packages', 'ai', 'advanced'] as SettingsSection[]).map(
+    {
+      id: 'export-data',
+      title: 'Export all data backup',
+      group: 'Data',
+      keywords: 'backup archive export everything',
+      run: () => void handleExportData()
+    },
+    {
+      id: 'import-data',
+      title: 'Import data backup',
+      group: 'Data',
+      keywords: 'restore backup archive import everything',
+      run: () => void handleImportData()
+    },
+    ...(['general', 'editor', 'formatting', 'appearance', 'environment', 'packages', 'ai', 'advanced', 'data'] as SettingsSection[]).map(
       (section) => ({
         id: `settings-${section}`,
         title: `Open settings: ${section}`,
@@ -1864,6 +2563,9 @@ export default function App() {
 
   return (
     <div className={`app ${settings.showStatusBar ? '' : 'no-statusbar'}`}>
+      <a className="skip-link" href="#editor-panel">
+        Skip to editor
+      </a>
       <Toolbar
         autoRun={settings.autoRun}
         cwd={cwd}
@@ -1895,8 +2597,15 @@ export default function App() {
         <main
           className={`workspace ${settings.layout === 'vertical' ? 'is-vertical' : ''}`}
           ref={workspaceRef}
+          id="main-workspace"
+          tabIndex={-1}
         >
-          <section className="editor-panel" style={{ flexBasis: `${split}%` }}>
+          <section
+            className="editor-panel"
+            style={{ flexBasis: `${split}%` }}
+            id="editor-panel"
+            tabIndex={-1}
+          >
             {showTabStrip && (
               <TabStrip
                 tabs={tabs}
@@ -1918,6 +2627,7 @@ export default function App() {
               theme={effectiveTheme}
               settings={settings}
               marker={marker}
+              testMarkers={testMarkers}
               onChange={(code) => updateActive({ code })}
               onRun={() => void execute({ force: true })}
               onCursor={handleCursor}
@@ -1976,13 +2686,35 @@ export default function App() {
               <ConsolePane
                 entries={entries}
                 timeline={timeline}
+                tests={labTests}
+                benches={labBenches}
+                view={consoleView}
+                onViewChange={setConsoleView}
                 isMac={isMac}
                 running={state === 'running'}
                 runtime={runtime}
-                timelineView={timelineView}
-                onToggleTimeline={() => setTimelineView((value) => !value)}
+                code={activeTab.code}
+                snapshotStatus={snapshotBadgeStatus}
+                onOpenSnapshots={() => setSnapshotsOpen(true)}
+                onCopyRunMarkdown={() => void handleCopyRunMarkdown()}
+                lab={{
+                  watching: labWatch,
+                  currentTestLine,
+                  baselines,
+                  activeBaselineId,
+                  onSelectBaseline: setActiveBaselineId,
+                  onCreateBaseline: handleCreateBaseline,
+                  onDeleteBaseline: deleteBaseline,
+                  onRunTests: runTests,
+                  onRunBench: runBenchmarks,
+                  onToggleWatch: () => setLabWatch((value) => !value),
+                  onJumpToLine: handleJumpToLine,
+                  onCopyReport: () => void handleCopyLabReport()
+                }}
                 onJumpToLine={handleJumpToLine}
                 onRemoveEntries={removeEntries}
+                onTrySuggestion={handleTrySuggestion}
+                onOpenDocs={(url) => void openLink(url)}
               />
 
               {runtime === 'browser' && (
@@ -2084,6 +2816,9 @@ export default function App() {
           runtime={runtime}
           language={language}
           envCount={envCount}
+          envProfiles={envProfiles}
+          activeProfileId={activeProfileId}
+          onProfileChange={setActiveProfile}
           typePackages={packageTypes.packages}
           typeMissing={packageTypes.missing}
           typeTruncated={packageTypes.truncated}
@@ -2111,6 +2846,8 @@ export default function App() {
         initialSection={settingsSection}
         settings={settings}
         envVars={envVars}
+        envProfiles={envProfiles}
+        activeProfileId={activeProfileId}
         aiConfig={aiConfig}
         hasAiKey={hasAiKey}
         effectiveTheme={effectiveTheme}
@@ -2121,6 +2858,12 @@ export default function App() {
         onAddEnv={addEnv}
         onUpdateEnv={updateEnv}
         onRemoveEnv={removeEnv}
+        onSelectProfile={setActiveProfile}
+        onAddProfile={() => addProfile()}
+        onUpdateProfile={updateProfile}
+        onRemoveProfile={removeProfile}
+        onExportData={() => void handleExportData()}
+        onImportData={() => void handleImportData()}
         onAiConfigChange={updateAiConfig}
         onAiKeyStatusChange={setHasAiKey}
         onPackagesChanged={() => setPackagesVersion((version) => version + 1)}
@@ -2168,13 +2911,43 @@ export default function App() {
         onDelete={removeRun}
         onClear={clearRuns}
         onCopySummary={(text) => void handleCopySummary(text)}
+        onCopyMarkdown={(text) => void handleCopySummary(text, 'Run copied as Markdown.')}
+        onRecheckPins={handleRecheckPins}
+      />
+
+      <SnapshotsPanel
+        open={snapshotsOpen}
+        snapshots={snapshots}
+        activeTab={activeTab}
+        currentOutput={currentOutput}
+        hasRun={hasRun}
+        currentStatus={state === 'error' ? 'error' : 'success'}
+        currentDurationMs={durationMs}
+        onSave={() => handleSaveSnapshot('save')}
+        onUpdate={() => handleSaveSnapshot('update')}
+        onDelete={handleDeleteSnapshot}
+        onRestore={handleRestoreSnapshotCode}
+        onClose={() => setSnapshotsOpen(false)}
+      />
+
+      <RuntimeMatrixDialog
+        open={matrixOpen}
+        code={activeTab.code}
+        language={activeTab.language}
+        cwd={cwd}
+        env={envRecord}
+        showUndefined={settings.showUndefined}
+        loopProtection={settings.loopProtection}
+        redactValues={secretValues}
+        onClose={() => setMatrixOpen(false)}
+        onRecordRun={handleRecordMatrixRun}
       />
 
       <BugCapsuleDialog
         open={capsuleOpen}
         capsule={capsuleBase}
         onClose={() => setCapsuleOpen(false)}
-        onExport={(notes) => void handleExportCapsule(notes)}
+        onExport={(capsule) => void handleExportCapsule(capsule)}
       />
 
       <CapsuleImportDialog
@@ -2182,8 +2955,17 @@ export default function App() {
         capsule={pendingCapsule?.capsule ?? null}
         fileName={pendingCapsule?.name ?? ''}
         onClose={() => setPendingCapsule(null)}
-        onOpenOnly={() => openCapsule(false)}
-        onReplay={() => openCapsule(true)}
+        onOpenOnly={() => openCapsule('open')}
+        onRestore={() => openCapsule('restore')}
+        onReplay={() => openCapsule('replay')}
+      />
+
+      <BackupImportDialog
+        open={pendingBackup !== null}
+        fileName={pendingBackup?.fileName ?? ''}
+        summary={pendingBackup?.summary ?? null}
+        onClose={() => setPendingBackup(null)}
+        onConfirm={handleConfirmImportData}
       />
 
       <CommandPalette

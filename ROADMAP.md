@@ -63,9 +63,9 @@ If you only build one wave, build this one. It creates the run-centric foundatio
 11. **TRU-01 Secret environment variables** — keep keys out of logs and exports.
 12. **UX-12 Crash recovery** — restore unsaved work after a crash or forced restart.
 
-**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release, and the Bug Capsule redaction preview also satisfies `SHR-08`; 103 roadmap items remain open.
+**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release, and the Bug Capsule redaction preview also satisfies `SHR-08`. The 12-item Proof wave (`SIG-05`, `SIG-06`, `TST-01/06/09`, `DBG-04/08`, `SHR-01/04`, `API-09`, `UX-06`, `TRU-05`) is shipped as well; 91 roadmap items remain open.
 
-Then move to the Proof wave: **SIG-05 Test & Benchmark Lab** and **SIG-06 Runtime Matrix**.
+The Proof wave is complete. The next suggested theme is Chatbook (`SIG-07`, `NB-01/02/03/06`, `AI-02/03/04`, `SHR-02`).
 
 ---
 
@@ -108,7 +108,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
   - **Technical fit:** reuse the existing browser bundle path and an HTML template.
   - **Done when:** the exported file opens offline in a normal browser and produces the same output.
 
-- [ ] **SIG-05 · Test & Benchmark Lab** — Stop eyeballing output. `P0` · `L` · `Unique 5/5`
+- [x] **SIG-05 · Test & Benchmark Lab** — Stop eyeballing output. `P0` · `L` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Node.js and Browser runners expose inline `test()`/`it()`/`describe()`/`expect()` and `bench()` harnesses that emit structured lab events; the Console Tests and Bench tabs show pass/fail rows with expected vs actual, gutter markers on failing/passing lines, Run all, Run current (cursor line), Watch mode, benchmark ops/sec/p50/p95/memory tables, saved baselines and copyable Markdown reports (`engine/runner.ts`, `webview.html`, `compiler.ts`, `LabPanel`, `lib/lab.ts`).
   - Inline `test()` / `expect()` with pass/fail gutter markers and a test panel; run current, run all and watch mode.
   - Inline `bench()` with warmup, iterations, ops/sec, p50/p95, memory and a comparison table for two or more implementations.
   - **MVP:** Node runtime first; Browser runtime second; structured results in the panel and a copyable Markdown report.
@@ -116,7 +117,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
   - **Technical fit:** a small engine harness that emits structured test/benchmark events; Node `perf_hooks`; Browser `performance`.
   - **Done when:** a failing test marks the exact line and shows expected vs actual, and two algorithms can be compared in one table.
 
-- [ ] **SIG-06 · Runtime Matrix** — Run one snippet in Node, Browser and Hybrid, then see what differs. `P1` · `L` · `Unique 5/5`
+- [x] **SIG-06 · Runtime Matrix** — Run one snippet in Node, Browser and Hybrid, then see what differs. `P1` · `L` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: **Run runtime matrix** (command palette, Actions menu) runs the active snippet sequentially in isolated Node.js, Browser and Hybrid runtimes, records each run in Run history, shows status/output/duration cards, static capability warnings for DOM/Node/require/built-ins, a two-runtime output diff and a copyable Markdown report (`RuntimeMatrixDialog`, `lib/headlessRun.ts`, `lib/matrix.ts`).
   - **MVP:** a "Run matrix" action; sequential execution; a matrix of status, output, error and duration per runtime; a diff view; capability warnings such as `document` or `fs` being unavailable.
   - **Why it wins:** existing tools make you switch runtimes manually. Side-by-side comparison is a new workflow.
   - **Technical fit:** the three runtimes already exist; run them sequentially and aggregate events.
@@ -169,11 +171,13 @@ These are the features that would make JsSandbox recognisably its own. Each is w
   - Implementation: `//? expression` and bare `//?` magic comments evaluate across Node.js, Browser and hybrid runs; the editor adds gutter logpoint glyphs and clicking a line's gutter toggles a `//?` comment without editing `console.log` statements (`EditorPane`, `compiler.ts`).
 - [x] **DBG-03 · Console search and filters** — Filter by text, regex, level, runtime or run; pin entries; group repeated logs; clear one group. `P0` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: Console toolbar (`ConsolePane`) provides text/regex and level filters over the current run's output, entry pinning, repeated-log grouping, clear-group, copy, line jump and timeline/console switching; earlier runs are inspected in Run history/Run diff.
-- [ ] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5` *(partial: compiler emits targeted hints for missing React resolution and Node built-ins in Browser runtime; no general error explainer)*
+- [x] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: error entries in the Console expose **Explain this error**, opening an offline rule-based card with cause, likely fixes, MDN/Node docs link and a runnable suggestion that can be copied or opened in a new tab (`lib/errorExplainer.ts`, `ErrorExplainerCard`, `ConsolePane`); rules cover nullish property reads, undefined identifiers, const assignment, recursion, JSON, syntax, modules, DOM/Node globals, network and constructor errors.
 - [ ] **DBG-05 · Async inspector** — Visualize pending promises, timers, intervals and event-loop phases; click a pending task to see its creation stack. `P1` · `L` · `Unique 5/5`
 - [ ] **DBG-06 · Network inspector** — Capture every `fetch`/XHR/WebSocket from a run with URL, status, headers, body, size and timing; replay a request. `P1` · `L` · `Unique 4/5`
 - [ ] **DBG-07 · DOM inspector + element picker** — Hover/select an element in the preview, inspect computed styles, edit live and copy a selector. `P1` · `M` · `Unique 4/5`
-- [ ] **DBG-08 · Value inspector 2.0** — Expandable object graph with circular references, `Map`/`Set`/typed arrays, lazy loading and custom formatters. `P1` · `M` · `Unique 3/5`
+- [x] **DBG-08 · Value inspector 2.0** — Expandable object graph with circular references, `Map`/`Set`/typed arrays, lazy loading and custom formatters. `P1` · `M` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: console logs and results carry a bounded, JSON-safe value graph (`shared/inspect.ts`, duplicated for the Browser runner) rendered by `ValueInspector` as expandable branches on demand, with circular-reference leaves, `Map`/`Set`/typed-array/ArrayBuffer/DOM/Error/Date/RegExp/Promise nodes, truncation badges and custom formatters via `Symbol.for('jssandbox.inspect')` or Node's `util.inspect.custom`; secret redaction also walks the graph.
 - [ ] **DBG-09 · Step debugger** — Breakpoints, step in/over/out, call stack, scopes, watches and hover evaluation. `P2` · `XL` · `Unique 4/5`
 - [ ] **DBG-10 · Exception breakpoints** — Pause on caught or uncaught exceptions and inspect state before the stack unwinds. `P2` · `L` · `Unique 4/5`
 - [ ] **DBG-11 · Coverage map** — Line and branch coverage for the current run; highlight uncovered lines; export a report. `P2` · `L` · `Unique 4/5`
@@ -194,15 +198,18 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### C. Testing and benchmarks
 
-- [ ] **TST-01 · Snapshot testing** — Save output snapshots, diff on change and update intentionally. `P1` · `M` · `Unique 4/5`
+- [x] **TST-01 · Snapshot testing** — Save output snapshots, diff on change and update intentionally. `P1` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: one expected-output snapshot per tab persists in `jssandbox:snapshots.v1`; the Console snapshot chip and Snapshots panel compare the latest run output, show a side-by-side diff when it changes, and offer explicit Save / Update snapshot, restore snapshot code and delete actions (`useSnapshots`, `SnapshotsPanel`, `lib/snapshot.ts`).
 - [ ] **TST-02 · AI test generation** — Generate edge cases from the selection or a run, review as a diff, then run immediately. `P1` · `M` · `Unique 4/5`
 - [ ] **TST-03 · Property-based testing** — Integrate a fast-check-style runner with shrinking and a minimal counterexample. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-04 · API contract tests** — Validate JSON responses against a schema or TypeScript type and show the exact mismatch. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-05 · Test matrix** — Run the same tests in Node, Browser and Hybrid and compare pass/fail. `P2` · `L` · `Unique 5/5`
-- [ ] **TST-06 · Regression pins** — Pin input/output pairs for quick re-checks after a dependency or runtime change. `P1` · `S` · `Unique 4/5` *(partial: pinned runs persist code/output and Run diff can compare a fresh run against them; no one-click regression re-check/pin flow)*
+- [x] **TST-06 · Regression pins** — Pin input/output pairs for quick re-checks after a dependency or runtime change. `P1` · `S` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Run history's **Regression pins** tab lists pinned runs and adds **Re-check** / **Re-check all pins**; each pin reruns in isolation with the active environment profile, compares status and normalized output, and shows pass/fail with expected-vs-actual diff (`RunsPanel`, `lib/regression.ts`, `lib/headlessRun.ts`).
 - [ ] **TST-07 · Coverage report** — Per-file/snippet coverage summary and a CI-friendly export. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-08 · Mutation testing lite** — Flip operators and literals to see whether tests catch the change. `P3` · `XL` · `Unique 5/5`
-- [ ] **TST-09 · Benchmark baselines** — Save baselines and compare across runs, machines or dependency versions. `P1` · `M` · `Unique 4/5`
+- [x] **TST-09 · Benchmark baselines** — Save baselines and compare across runs, machines or dependency versions. `P1` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: the Bench tab saves named baselines with runtime, app/Node version, platform and benchmark rows in `jssandbox:bench-baselines.v1`; selecting a baseline shows ops/sec deltas per benchmark with improved/regressed/same styling (`useBenchBaselines`, `LabPanel`, `lib/lab.ts`).
 - [ ] **TST-10 · Test tags and filtering** — Tag tests as unit/integration/slow and run subsets. `P2` · `S` · `Unique 3/5`
 
 ### D. Data and APIs
@@ -215,7 +222,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **API-06 · WebSocket/SSE console** — Connect, send messages, stream frames and reconnect automatically. `P2` · `M` · `Unique 4/5`
 - [ ] **API-07 · Local mock server** — Define routes, fixtures, latency and status codes, then run snippets against it. `P2` · `L` · `Unique 5/5`
 - [ ] **API-08 · SQLite playground** — Query a local SQLite database, show results in a table and import/export data. `P3` · `XL` · `Unique 5/5`
-- [ ] **API-09 · Environment profiles** — Dev/staging/prod variables and base URLs, switchable per run. `P1` · `M` · `Unique 3/5`
+- [x] **API-09 · Environment profiles** — Dev/staging/prod variables and base URLs, switchable per run. `P1` · `M` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Settings → Environment manages named profiles with their own variables and Base URL (exposed as `API_BASE_URL` unless overridden), persisted in `jssandbox:env-profiles.v1` with the active profile mirrored to `jssandbox:env.v1`; switch profiles from Settings, the status-bar profile selector or the command palette before the next run (`useEnvVars`, `SettingsDialog`, `StatusBar`).
 - [ ] **API-10 · Response-to-type generator** — Turn a JSON response into TypeScript interfaces or a Zod schema. `P1` · `S` · `Unique 4/5`
 
 ### E. Projects and packages
@@ -235,10 +243,12 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### F. Sharing, teaching and collaboration
 
-- [ ] **SHR-01 · Shareable `.jssandbox` snapshot** — Code/notebook, settings subset, redacted environment and optional output in one file. `P1` · `M` · `Unique 5/5` *(partial: Bug Capsule exports code, settings subset, redacted environment, recorded output/timeline and manifest info as `.jssandbox`; import opens code/replays but does not restore settings/environment, and no notebook/workspace snapshot exists yet)*
+- [x] **SHR-01 · Shareable `.jssandbox` snapshot** — Code/notebook, settings subset, redacted environment and optional output in one file. `P1` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `.jssandbox` version 2 adds workspace `tabs`/active tab, a validated 14-field settings subset, environment profiles/variables (secret values always `[REDACTED]`) and optional output/timeline; the export dialog toggles settings, environment, workspace tabs and output with a live redaction preview, while import offers Open tab only, Restore snapshot (tabs, settings, non-secret environment, recorded output) or Restore & replay (`lib/capsule.ts`, `BugCapsuleDialog`, `CapsuleImportDialog`, `App.tsx`). Notebook mode does not exist yet.
 - [ ] **SHR-02 · Gist/GitHub export** — Push a snippet, notebook or project to a gist or repository. `P2` · `M` · `Unique 3/5`
 - [ ] **SHR-03 · Embed snippet/iframe** — Generate a read-only, runnable embed for docs, blogs or a portfolio. `P2` · `L` · `Unique 4/5` *(partial: standalone HTML export produces a self-contained runnable file with preview/code/output; no embeddable snippet or iframe generator)*
-- [ ] **SHR-04 · Copy run as Markdown** — Code, output, runtime and timing in one paste-ready block. `P1` · `S` · `Unique 3/5` *(partial: individual console entry copy and Run diff summary copy; no full run-as-Markdown block)*
+- [x] **SHR-04 · Copy run as Markdown** — Code, output, runtime and timing in one paste-ready block. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: **Copy MD** in the Console toolbar and **Copy as Markdown** in Run history produce a paste-ready block with fenced code, output, runtime, language, status, duration, workspace, environment keys, optional timeline and lab results; secrets are redacted before copying (`lib/markdown.ts`, `ConsolePane`, `RunsPanel`).
 - [ ] **SHR-05 · Screenshot/GIF capture** — Capture the preview or workspace, with optional annotations. `P2` · `M` · `Unique 3/5`
 - [ ] **SHR-06 · Local network live share** — Pair with another machine on the LAN without an account. `P3` · `XL` · `Unique 5/5`
 - [ ] **SHR-07 · Import from CodePen/JSFiddle/StackBlitz** — Paste a URL and import the code. `P3` · `M` · `Unique 3/5`
@@ -281,7 +291,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **UX-03 · Detachable panels / multi-window** — Move console or preview to a second monitor. `P3` · `L` · `Unique 4/5`
 - [ ] **UX-04 · Custom layouts** — Save and restore panel arrangements per workspace. `P2` · `M` · `Unique 3/5`
 - [ ] **UX-05 · High contrast and reduced motion** — Accessible themes and respect OS preferences. `P1` · `S` · `Unique 3/5` *(partial: CSS honours `prefers-reduced-motion`; no high-contrast/accessible theme set or explicit setting)*
-- [ ] **UX-06 · Screen reader and keyboard audit** — Labels, focus order and shortcuts for every action. `P1` · `M` · `Unique 3/5` *(partial: labels on most controls, keyboard-navigable Command Palette and Quick Open; `Modal.tsx` has no focus trap and tabs are clickable `div`s without roving tabindex/arrow-key handling)*
+- [x] **UX-06 · Screen reader and keyboard audit** — Labels, focus order and shortcuts for every action. `P1` · `M` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `useFocusTrap` traps Tab/Shift+Tab inside every Modal, Command Palette and Quick Open, closes on Escape and restores focus to the trigger; TabStrip uses roving tabindex with Arrow/Home/End/F2/Enter handling; `Ctrl/Cmd+Tab` and `Ctrl/Cmd+1..9` switch tabs; a skip link, labelled controls, `aria-expanded`/`role=tab` states and visible `:focus-visible` outlines cover new and existing actions (`Modal`, `TabStrip`, `CommandPalette`, `QuickOpen`, `App.tsx`, `styles.css`).
 - [ ] **UX-07 · Localization** — i18n infrastructure with an initial set of languages. `P3` · `L` · `Unique 3/5`
 - [ ] **UX-08 · VS Code theme/font import** — Import a theme or font family without a rebuild. `P2` · `M` · `Unique 3/5`
 - [ ] **UX-09 · Tray and global hotkey** — Open a quick scratchpad from anywhere. `P2` · `M` · `Unique 3/5`
@@ -297,7 +308,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **TRU-02 · Audit log** — Timestamped record of runs, file writes, network calls and package installs. `P2` · `M` · `Unique 4/5`
 - [ ] **TRU-03 · Package safety check** — Audit, install scripts, vulnerabilities and licenses before install. `P2` · `M` · `Unique 4/5`
 - [ ] **TRU-04 · Encrypted workspace vault** — Encrypt snippets/notebooks at rest with the OS keychain. `P3` · `L` · `Unique 4/5`
-- [ ] **TRU-05 · Full data export/import** — Back up and restore everything in one archive; no lock-in. `P1` · `S` · `Unique 3/5`
+- [x] **TRU-05 · Full data export/import** — Back up and restore everything in one archive; no lock-in. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Settings → Data (and the command palette/Tools menu) exports every `jssandbox:` localStorage entry — tabs, snippets, environment profiles, runs/pins, snapshots, benchmark baselines, settings, recent files and more — into one `jssandbox-backup` JSON archive; import validates the archive, shows a summary confirmation dialog, replaces local JsSandbox keys and reloads (`lib/backup.ts`, `BackupImportDialog`, `SettingsDialog`, `App.tsx`). AI keys remain in the OS keychain and are excluded.
 - [ ] **TRU-06 · Offline indicator and guarantees** — Clearly mark network-dependent features and never block local work on a connection. `P2` · `S` · `Unique 4/5`
 
 ### K. Learning and community

@@ -12,7 +12,78 @@ export interface RunRequest {
   env?: Record<string, string>
   showUndefined?: boolean
   loopProtection?: boolean
+  /** When set, the test()/bench() harness only runs declarations on this line. */
+  labLine?: number
 }
+
+export interface InspectEntry {
+  key: string
+  value: InspectNode
+}
+
+export interface InspectNode {
+  kind:
+    | 'group'
+    | 'string'
+    | 'number'
+    | 'boolean'
+    | 'undefined'
+    | 'null'
+    | 'bigint'
+    | 'symbol'
+    | 'function'
+    | 'object'
+    | 'array'
+    | 'map'
+    | 'set'
+    | 'typedarray'
+    | 'date'
+    | 'regexp'
+    | 'error'
+    | 'promise'
+    | 'node'
+    | 'circular'
+    | 'custom'
+  preview: string
+  entries?: InspectEntry[]
+  size?: number
+  truncated?: boolean
+  circular?: boolean
+  custom?: boolean
+}
+
+export interface LabTestResult {
+  kind: 'test'
+  id: string
+  name: string
+  suite?: string
+  status: 'passed' | 'failed'
+  durationMs: number
+  line?: number
+  error?: string
+  expected?: string
+  actual?: string
+}
+
+export interface LabBenchResult {
+  kind: 'bench'
+  id: string
+  name: string
+  line?: number
+  iterations: number
+  warmupIterations: number
+  totalMs: number
+  opsPerSec: number
+  meanMs: number
+  p50Ms: number
+  p95Ms: number
+  minMs: number
+  maxMs: number
+  memoryBytes?: number
+  error?: string
+}
+
+export type LabRecord = LabTestResult | LabBenchResult
 
 export interface CompileRequest {
   code: string
@@ -47,8 +118,17 @@ export type RunEvent =
       text: string
       timestamp: number
       line?: number
+      inspect?: InspectNode
     }
-  | { kind: 'result'; runId: string; text: string; durationMs: number; line?: number }
+  | {
+      kind: 'result'
+      runId: string
+      text: string
+      durationMs: number
+      line?: number
+      inspect?: InspectNode
+    }
+  | { kind: 'lab'; runId: string; record: LabRecord }
   | {
       kind: 'timeline'
       runId: string

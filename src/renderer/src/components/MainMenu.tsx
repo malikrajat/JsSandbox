@@ -30,6 +30,10 @@ export interface MainMenuActions {
   pickDirectory: () => void
   format: () => void
   createSnippet: () => void
+  runTests: () => void
+  runBenchmarks: () => void
+  runMatrix: () => void
+  copyRunMarkdown: () => void
 
   openPackages: () => void
   openEnvironment: () => void
@@ -37,9 +41,13 @@ export interface MainMenuActions {
   openPalette: () => void
   openQuickOpen: () => void
   openRuns: () => void
+  openSnapshots: () => void
   exportCapsule: () => void
   importCapsule: () => void
+  exportSnapshot: () => void
   exportHtml: () => void
+  exportData: () => void
+  importData: () => void
   toggleTimeline: () => void
 
   actualSize: () => void
@@ -298,7 +306,12 @@ export function MainMenu({
             shortcut: `${alt}+${shift}+F`,
             run: actions.format
           },
-          { type: 'item', label: 'Create Snippet', run: actions.createSnippet }
+          { type: 'item', label: 'Create Snippet', run: actions.createSnippet },
+          SEPARATOR,
+          { type: 'item', label: 'Run Tests', run: actions.runTests },
+          { type: 'item', label: 'Run Benchmarks', run: actions.runBenchmarks },
+          { type: 'item', label: 'Run Runtime Matrix', run: actions.runMatrix },
+          { type: 'item', label: 'Copy Run as Markdown', run: actions.copyRunMarkdown }
         ]
 
       case 'tools':
@@ -313,13 +326,18 @@ export function MainMenu({
           SEPARATOR,
           {
             type: 'item',
-            label: 'Run History',
+            label: 'Run History & Regression Pins',
             shortcut: `${mod}+${shift}+H`,
             run: actions.openRuns
           },
+          { type: 'item', label: 'Output Snapshots', run: actions.openSnapshots },
           { type: 'item', label: 'Export Bug Capsule', run: actions.exportCapsule },
-          { type: 'item', label: 'Import Bug Capsule', run: actions.importCapsule },
+          { type: 'item', label: 'Import Bug Capsule / Snapshot', run: actions.importCapsule },
+          { type: 'item', label: 'Export Workspace Snapshot', run: actions.exportSnapshot },
           { type: 'item', label: 'Export Standalone HTML', run: actions.exportHtml },
+          SEPARATOR,
+          { type: 'item', label: 'Export All Data', run: actions.exportData },
+          { type: 'item', label: 'Import Data Backup', run: actions.importData },
           SEPARATOR,
           {
             type: 'item',
@@ -327,7 +345,7 @@ export function MainMenu({
             shortcut: `${mod}+I`,
             run: actions.openPackages
           },
-          { type: 'item', label: 'Environment Variables', run: actions.openEnvironment },
+          { type: 'item', label: 'Environment Profiles', run: actions.openEnvironment },
           { type: 'item', label: 'Snippets', shortcut: `${mod}+B`, run: actions.openSnippets }
         ]
 
