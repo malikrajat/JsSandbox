@@ -503,6 +503,17 @@
             })
             return value
           }
+          window.__JSSANDBOX_TIMELINE__ = function (line, durationMs, status, text) {
+            var elapsed = Number(durationMs)
+            send({
+              type: 'timeline',
+              line: typeof line === 'number' && Number.isFinite(line) ? line : undefined,
+              status: status === 'error' ? 'error' : 'ok',
+              durationMs:
+                Number.isFinite(elapsed) && elapsed > 0 ? Math.round(elapsed) : 0,
+              text: text === undefined || text === null ? '' : clip(String(text))
+            })
+          }
           window.__JSSANDBOX_REPORT_ERROR__ = function (line, error) {
             var location =
               typeof line === 'number' && Number.isFinite(line)

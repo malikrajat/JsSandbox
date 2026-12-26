@@ -34,6 +34,13 @@ export interface MainMenuActions {
   openPackages: () => void
   openEnvironment: () => void
   openSnippets: () => void
+  openPalette: () => void
+  openQuickOpen: () => void
+  openRuns: () => void
+  exportCapsule: () => void
+  importCapsule: () => void
+  exportHtml: () => void
+  toggleTimeline: () => void
 
   actualSize: () => void
   increaseFontSize: () => void
@@ -298,6 +305,24 @@ export function MainMenu({
         return [
           {
             type: 'item',
+            label: 'Command Palette',
+            shortcut: `${mod}+${shift}+P`,
+            run: actions.openPalette
+          },
+          { type: 'item', label: 'Quick Open', shortcut: `${mod}+P`, run: actions.openQuickOpen },
+          SEPARATOR,
+          {
+            type: 'item',
+            label: 'Run History',
+            shortcut: `${mod}+${shift}+H`,
+            run: actions.openRuns
+          },
+          { type: 'item', label: 'Export Bug Capsule', run: actions.exportCapsule },
+          { type: 'item', label: 'Import Bug Capsule', run: actions.importCapsule },
+          { type: 'item', label: 'Export Standalone HTML', run: actions.exportHtml },
+          SEPARATOR,
+          {
+            type: 'item',
             label: 'NPM Packages',
             shortcut: `${mod}+I`,
             run: actions.openPackages
@@ -308,6 +333,8 @@ export function MainMenu({
 
       case 'view':
         return [
+          { type: 'item', label: 'Expression Timeline', run: actions.toggleTimeline },
+          SEPARATOR,
           { type: 'item', label: 'Actual Size', shortcut: `${mod}+0`, run: actions.actualSize },
           {
             type: 'item',

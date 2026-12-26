@@ -1,9 +1,17 @@
-import { BookmarkIcon, InfoIcon, PackageIcon, PlusIcon, SettingsIcon } from './icons'
+import {
+  BookmarkIcon,
+  HistoryIcon,
+  InfoIcon,
+  PackageIcon,
+  PlusIcon,
+  SettingsIcon
+} from './icons'
 
 interface ActivityBarProps {
   isMac: boolean
   onNewTab: () => void
   onSnippets: () => void
+  onRuns: () => void
   onPackages: () => void
   onSettings: () => void
   onAbout: () => void
@@ -13,6 +21,7 @@ export function ActivityBar({
   isMac,
   onNewTab,
   onSnippets,
+  onRuns,
   onPackages,
   onSettings,
   onAbout
@@ -37,6 +46,15 @@ export function ActivityBar({
           aria-label="Snippets"
         >
           <BookmarkIcon />
+        </button>
+        <button
+          type="button"
+          className="activity-button"
+          onClick={onRuns}
+          title={isMac ? 'Run history (⌘⇧H)' : 'Run history (Ctrl+Shift+H)'}
+          aria-label="Run history"
+        >
+          <HistoryIcon />
         </button>
         <button
           type="button"

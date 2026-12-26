@@ -25,6 +25,24 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Snippet library** for saving and reopening reusable pieces.
 - **Persistent workspace** — tabs, snippets, themes, settings, environment
   variables, code, and layout survive restarts.
+- **Crash recovery** — tabs plus the active tab's last output snapshot are
+  restored after a crash or forced restart.
+- **Run Time Machine** — the last 50 unpinned runs (and every pinned run) are
+  kept locally with timestamp, runtime, status, duration, environment keys,
+  package-manifest hash, console output and expression timeline. Open **Run
+  history** to inspect a run, restore its code and output, pin/delete runs, or
+  compare runs.
+- **Run Diff** — compare two runs, or the current editor against a saved run,
+  with side-by-side code and output diffs, a timing delta and a copyable
+  summary.
+- **Command palette and Quick Open** — fuzzy-search commands, settings, themes
+  and saved snippets with `Ctrl/Cmd+Shift+P` (or `F1`), and jump to tabs, recent
+  files and snippets with `Ctrl/Cmd+P`.
+- **Bug Capsules and standalone HTML export** — save a reproducible
+  `.jssandbox` capsule with redacted environment values, reproduction notes and
+  the recorded run, then import it to open the code with its output or replay
+  it. Browser snippets can also be exported as one self-contained HTML file with
+  Preview, Code and Output views for offline sharing.
 - **Working directory picker** so imports resolve from any project.
 - **Resizable editor/output and console/preview splits.**
 - **Workspace logo and matching app/taskbar icon** shared by the window, menu and About screen.
@@ -46,9 +64,13 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Runaway protection** with a 20-second timeout, stop, and clear controls.
 - **REPL-style results** — every top-level expression displays its value, with a line
   label, as soon as it runs.
-- **Magic comments** — end a line with `//? expression` to log that expression
-  after the line executes; a bare `//?` logs the line's expression or declared
-  variable. Works in Node.js, Browser and hybrid runs.
+- **Magic comments and logpoints** — end a line with `//? expression` to log that
+  expression after the line executes; a bare `//?` logs the line's expression or
+  declared variable. Click a line's gutter glyph to toggle a `//?` logpoint
+  without editing the statement. Works in Node.js, Browser and hybrid runs.
+- **Expression timeline** — the Console's Timeline tab lists each top-level
+  expression with its line, ok/error status, duration and output; click a row to
+  jump to that line in the editor.
 - **Resilient execution** — a runtime error no longer throws away earlier output.
   Top-level expression statements keep running independently, and each error is
   reported on its own line. Throws inside other top-level statements (for example
@@ -59,7 +81,9 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   workspace, with live npm output. Install scripts are opt-in.
 - **Custom `.npmrc`** for registry, SSL and auth settings used by npm installs.
 - **Import npm packages** directly in snippets; they are bundled with esbuild.
-- **Environment variables** shared by Node.js and Browser snippets.
+- **Environment variables** shared by Node.js and Browser snippets. Mark any
+  value as **Secret** to mask it in the UI and redact it from captured logs,
+  expression timelines, run history and bug capsules.
 - **Bundled React runtime** so JSX works even in an empty workspace. A React
   installed in your workspace takes precedence.
 
@@ -93,7 +117,29 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - `console.log/info/warn/error/debug/trace`, groups, counters, timers, tables,
   and object inspection.
 - Copy any entry, clear output, and see the final result inline.
+- **Search and filters** — filter the current run by text or regular expression
+  and by level (results, errors, warnings, logs), pin important entries, group
+  repeated log lines, and clear a single repeated group.
+- **Expression timeline** — per-expression status, duration, output and
+  click-to-jump line navigation.
 - Compile/runtime errors with source-mapped locations and editor markers.
+
+### Runs, debugging and sharing
+- **Run history (Time Machine)** from the activity bar, Tools menu or
+  `Ctrl/Cmd+Shift+H`: inspect any retained run, restore its code and captured
+  output, pin runs so they survive history trimming and restarts, delete or
+  clear runs.
+- **Run diff** inside Run history: pick two runs or the current editor as the
+  left side, view side-by-side code and output diffs, see the timing delta and
+  copy a summary.
+- **Bug Capsule export** from Tools → Export Bug Capsule with a redaction
+  preview and optional reproduction notes; **Import Bug Capsule** opens the
+  code in a tab and lets you open it with its recorded output or replay it.
+- **Standalone HTML export** from Tools → Export Standalone HTML: bundles the
+  current browser snippet with esbuild into a single offline HTML file with
+  Preview, Code and Output toggles, then reveals the saved file.
+- **Logpoints** — click the editor gutter to toggle a `//?` comment on that
+  line; logpoints show a gutter marker and are removed with another click.
 
 ### AI assistant
 - **Bring your own key** for more than 40 cloud, local and custom providers.
@@ -103,8 +149,10 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Test connection** before you use the assistant.
 - Uses the current code and editor diagnostics as context, can generate
   snippets, and can replace or append code into the editor. Every AI edit is
-  manual by default (Replace code / Append); the optional **Auto-apply edits**
-  setting is opt-in, and **Undo last edit** restores the previous code.
+  manual by default (Replace code / Append); edit responses show an inline
+  line diff with **Accept hunk** / **Reject** per hunk, the optional
+  **Auto-apply edits** setting is opt-in, and **Undo last edit** restores the
+  previous code.
 - API keys are stored per provider with Windows DPAPI credential protection
   (or the operating system's secure storage elsewhere) and are used only in the
   Rust backend.
@@ -216,6 +264,13 @@ Open **Settings → Environment** and add key/value pairs. Enabled variables are
 passed to Node.js snippets through `process.env` and exposed as `process.env` in
 the Browser preview. They are stored locally on this machine in the app profile
 (not encrypted).
+
+Tick **Secret** on a row to mask its value in Settings and redact it from
+captured console output, expression timeline entries, run history and exported
+bug capsules. Secret redaction is best-effort substring replacement for enabled
+secret values of three or more characters, applied after output is captured;
+the code still receives the real value at runtime. Standalone HTML exports omit
+environment values.
 
 ### Appearance and editor settings
 Open **Settings → Appearance** to choose a theme, font family, and font size,
@@ -359,6 +414,9 @@ renderer after saving; requests are made from the Tauri Rust backend.
 | `Ctrl` / `Cmd` + `S` | Save the current tab |
 | `Ctrl` / `Cmd` + `Shift` + `S` | Save the current tab as a new file |
 | `Ctrl` / `Cmd` + `W` | Close the current tab |
+| `Ctrl` / `Cmd` + `P` | Quick Open tabs, recent files and snippets |
+| `Ctrl` / `Cmd` + `Shift` + `P` / `F1` | Command palette |
+| `Ctrl` / `Cmd` + `Shift` + `H` | Open Run history |
 | `Ctrl` / `Cmd` + `I` | Open NPM packages |
 | `Ctrl` / `Cmd` + `B` | Open the snippet library |
 | `Ctrl` / `Cmd` + `,` | Open settings |
@@ -368,6 +426,7 @@ renderer after saving; requests are made from the Tauri Rust backend.
 | `Ctrl` / `Cmd` + `/` | Toggle line comment |
 | `Ctrl` / `Cmd` + `Alt` + `/` | Toggle block comment |
 | `Ctrl` / `Cmd` + `Alt` + `Shift` + `/` | Toggle a `//?` magic comment on the selected lines |
+| Click gutter glyph | Toggle a `//?` logpoint on that line |
 | `Ctrl` / `Cmd` + `0` | Reset editor font size |
 | `Ctrl` / `Cmd` + `=` / `-` | Increase / decrease editor font size |
 | `Ctrl` / `Cmd` + `M` | Minimize the window |
@@ -457,7 +516,8 @@ npm run dist
 ```
 
 The `scripts/check-*.mjs` files are end-to-end checks for tabs, packages,
-browser preview, AI, themes, and the packaged app. On Windows they drive the
+browser preview, AI, themes, Phase 7 P0 roadmap flows (`npm run check -- roadmap-p0`)
+and the packaged app. On Windows they drive the
 real Tauri window through the WebView2 debugging protocol; Linux and macOS are
 not covered by these checks. They expect a built debug/release executable and
 the generated engine/Node resources, so run `npm run bootstrap` and
@@ -538,6 +598,21 @@ test. The E2E check runner is not yet part of CI.
   networks.
 - Native update notifications depend on the operating system notification
   service and may be suppressed by Focus Assist or notification settings.
+- Run history, the crash-recovery snapshot and recent files live in the webview
+  `localStorage` (keys `jssandbox:runs.v1`, `jssandbox:crash-session.v1` and
+  `jssandbox:recent-files.v1`); clearing app storage clears them. Crash recovery
+  restores all tabs and the active tab's last output snapshot only.
+- Secret environment variables are stored in plaintext in local app storage and
+  the redaction is output-side (enabled secret values of three or more
+  characters); it is not a protection against code that transforms or partially
+  prints a secret. Environment values are not redacted before AI requests
+  (see AI-08 in `ROADMAP.md`).
+- Bug capsules store plain JSON (`.jssandbox`), not zip archives; importing a
+  capsule does not restore redacted environment values automatically.
+- Console search/filter, pins and grouping apply to the output of the current
+  run; earlier runs are inspected through Run history and Run diff.
+- Standalone HTML export targets the Browser runtime bundle and does not include
+  Node.js APIs or JsSandbox environment variables.
 - AI responses are non-streaming.
 - The UI is optimized for Windows; the Tauri configuration also targets macOS
   and Linux. The operating system webview can differ slightly between those

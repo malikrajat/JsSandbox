@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::models::{OpenFileResult, SaveFileRequest, SaveFileResult};
+use crate::models::{OpenFileResult, SaveFileRequest, SaveFileResult, WorkspacePreview};
 
 const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
 
@@ -19,6 +19,7 @@ fn add_filters<R: tauri::Runtime>(
         )
         .add_filter("JSON", &["json"])
         .add_filter("Text", &["txt", "md"])
+        .add_filter("JsSandbox and HTML", &["jssandbox", "html", "htm"])
         .add_filter("All files", &["*"])
 }
 
@@ -50,6 +51,85 @@ pub fn open_text_file(app: &AppHandle) -> Result<Option<OpenFileResult>, String>
         name: file_name(&path),
         content,
     }))
+}
+
+pub fn read_text_path(raw_path: &str) -> Result<OpenFileResult, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err("Invalid file path.".to_string());
+    }
+    let path = crate::state::clean_path(Path::new(trimmed));
+    if !path.is_absolute() {
+        return Err("The file path must be absolute.".to_string());
+    }
+    let info = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if !info.is_file() {
+        return Err("That path is not a file.".to_string());
+    }
+    if info.len() > MAX_FILE_BYTES {
+        return Err("That file is larger than 5 MB. Open a smaller snippet.".to_string());
+    }
+    let content = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    Ok(OpenFileResult {
+        path: path.to_string_lossy().to_string(),
+        name: file_name(&path),
+        content,
+    })
+}
+
+fn read_optional_text(path: &Path, limit: u64) -> Option<String> {
+    let info = fs::metadata(path).ok()?;
+    if !info.is_file() || info.len() > limit {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+pub fn workspace_preview(cwd: &str) -> WorkspacePreview {
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return WorkspacePreview {
+            package_json: None,
+            package_lock: None,
+            package_manager: None,
+        };
+    }
+    let directory = Path::new(trimmed);
+    let package_json = read_optional_text(&directory.join("package.json"), 512 * 1024);
+    let package_lock = read_optional_text(&directory.join("package-lock.json"), 2 * 1024 * 1024)
+        .or_else(|| read_optional_text(&directory.join("pnpm-lock.yaml"), 2 * 1024 * 1024))
+        .or_else(|| read_optional_text(&directory.join("yarn.lock"), 2 * 1024 * 1024));
+    let package_manager = if directory.join("pnpm-lock.yaml").is_file() {
+        Some("pnpm".to_string())
+    } else if directory.join("yarn.lock").is_file() {
+        Some("yarn".to_string())
+    } else if directory.join("package-lock.json").is_file() {
+        Some("npm".to_string())
+    } else {
+        None
+    };
+    WorkspacePreview {
+        package_json,
+        package_lock,
+        package_manager,
+    }
+}
+
+pub fn reveal_path(app: &AppHandle, raw_path: &str) -> Result<(), String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err("Invalid path.".to_string());
+    }
+    let path = crate::state::clean_path(Path::new(trimmed));
+    if !path.is_absolute() {
+        return Err("The path must be absolute.".to_string());
+    }
+    if !path.exists() {
+        return Err("That path does not exist yet.".to_string());
+    }
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|error| error.to_string())
 }
 
 fn safe_suggested_name(value: &str) -> String {

@@ -540,3 +540,23 @@ export function MailIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function HistoryIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M3 8a5 5 0 1 0 1.5-3.5" />
+      <path d="M2.6 2.8v2.7h2.7" />
+      <path d="M8 5.2v3l2 1.2" />
+    </svg>
+  )
+}

@@ -633,6 +633,25 @@ async fn run_child(
                                         },
                                     );
                                 }
+                                RunnerMessage::Timeline {
+                                    line,
+                                    status,
+                                    duration_ms,
+                                    text,
+                                } => {
+                                    emit_event(
+                                        app,
+                                        runner,
+                                        run_id,
+                                        RunEvent::Timeline {
+                                            run_id: run_id.to_string(),
+                                            line,
+                                            status,
+                                            duration_ms,
+                                            text,
+                                        },
+                                    );
+                                }
                                 RunnerMessage::Error { title, text, duration_ms, location } => {
                                     emit_event(
                                         app,
@@ -703,6 +722,12 @@ enum RunnerMessage {
         duration_ms: u64,
         line: Option<u32>,
     },
+    Timeline {
+        line: Option<u32>,
+        status: String,
+        duration_ms: u64,
+        text: Option<String>,
+    },
     Error {
         title: String,
         text: String,
@@ -750,6 +775,23 @@ fn parse_message(line: &str) -> Option<RunnerMessage> {
                 .get("line")
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok()),
+        }),
+        "timeline" => Some(RunnerMessage::Timeline {
+            line: value
+                .get("line")
+                .and_then(Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok()),
+            status: value
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("ok")
+                .to_string(),
+            duration_ms: value.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
+            text: value
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string),
         }),
         "error" => Some(RunnerMessage::Error {
             title: value

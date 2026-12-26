@@ -123,6 +123,15 @@ pub enum RunEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         line: Option<u32>,
     },
+    Timeline {
+        run_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
+        status: String,
+        duration_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     Clear {
         run_id: String,
     },
@@ -149,6 +158,17 @@ pub enum RunEvent {
 #[serde(rename_all = "camelCase")]
 pub struct RunStarted {
     pub run_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePreview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_json: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_lock: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_manager: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

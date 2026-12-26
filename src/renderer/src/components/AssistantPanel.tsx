@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AiConfig, AiChatMessage, Tab } from '../types'
 import { LANGUAGE_LABELS, getAiProvider } from '../types'
+import { applyHunks, diffHunks, diffStats } from '../lib/diff'
 import { newId } from '../lib/storage'
 import { CloseIcon, SettingsIcon, SparkIcon, TrashIcon } from './icons'
 
@@ -110,6 +111,7 @@ export function AssistantPanel({
   const [autoApply, setAutoApply] = useState(loadAutoApply)
   const [insertedId, setInsertedId] = useState<string | null>(null)
   const [autoAppliedId, setAutoAppliedId] = useState<string | null>(null)
+  const [rejectedHunks, setRejectedHunks] = useState<Record<string, number[]>>({})
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -233,6 +235,7 @@ export function AssistantPanel({
     setMessages([])
     setInsertedId(null)
     setAutoAppliedId(null)
+    setRejectedHunks({})
   }
 
   return (
@@ -321,6 +324,10 @@ export function AssistantPanel({
         ) : (
           messages.map((message) => {
             const code = message.role === 'assistant' ? codeFromMessage(message.content) : null
+            const hunks = code ? diffHunks(tab.code, code) : []
+            const stats = code ? diffStats(tab.code, code) : { added: 0, removed: 0 }
+            const rejected = new Set(rejectedHunks[message.id] ?? [])
+            const visibleHunks = hunks.filter((hunk) => !rejected.has(hunk.id))
             return (
               <article
                 className={`assistant-message ${message.role} ${message.error ? 'is-error' : ''}`}
@@ -343,36 +350,111 @@ export function AssistantPanel({
                   )}
                 </div>
                 {code && (
-                  <div className="assistant-message-actions">
-                    <button
-                      type="button"
-                      className="primary-button tiny"
-                      onClick={() => insert(message, code, 'replace')}
-                    >
-                      {autoAppliedId === message.id
-                        ? 'Applied'
-                        : insertedId === message.id
-                          ? 'Inserted'
-                          : 'Replace code'}
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost-button tiny"
-                      onClick={() => insert(message, code, 'append')}
-                    >
-                      Append
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost-button tiny"
-                      onClick={() => void navigator.clipboard.writeText(message.content)}
-                    >
-                      Copy
-                    </button>
-                    {autoAppliedId === message.id && (
-                      <span className="assistant-applied">Applied automatically</span>
+                  <>
+                    {hunks.length > 0 && (
+                      <details className="assistant-diff" open>
+                        <summary>
+                          Inline diff ({hunks.length} hunk{hunks.length === 1 ? '' : 's'}, +
+                          {stats.added} / -{stats.removed})
+                        </summary>
+                        {visibleHunks.length === 0 ? (
+                          <div className="assistant-diff-empty">All hunks rejected.</div>
+                        ) : (
+                          visibleHunks.map((hunk) => (
+                            <div className="diff-hunk" key={hunk.id}>
+                              <div className="diff-hunk-head">
+                                <span>
+                                  @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
+                                  {hunk.newCount} @@
+                                </span>
+                                <div className="diff-hunk-actions">
+                                  <button
+                                    type="button"
+                                    className="primary-button tiny"
+                                    onClick={() => {
+                                      const next = applyHunks(tab.code, code, [hunk.id])
+                                      insert(message, next, 'replace')
+                                      setRejectedHunks((previous) => ({
+                                        ...previous,
+                                        [message.id]: []
+                                      }))
+                                    }}
+                                  >
+                                    Accept hunk
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ghost-button tiny"
+                                    onClick={() =>
+                                      setRejectedHunks((previous) => ({
+                                        ...previous,
+                                        [message.id]: [
+                                          ...(previous[message.id] ?? []),
+                                          hunk.id
+                                        ]
+                                      }))
+                                    }
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="diff-hunk-lines">
+                                {hunk.lines.map((line, index) => (
+                                  <div
+                                    className={`diff-hunk-line is-${line.type}`}
+                                    key={`${hunk.id}-${index}`}
+                                  >
+                                    <span className="diff-number">
+                                      {line.type === 'remove' ? line.oldLine : line.newLine}
+                                    </span>
+                                    <span className="diff-prefix">
+                                      {line.type === 'add'
+                                        ? '+'
+                                        : line.type === 'remove'
+                                          ? '-'
+                                          : ' '}
+                                    </span>
+                                    <span className="diff-text">{line.text || ' '}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </details>
                     )}
-                  </div>
+                    <div className="assistant-message-actions">
+                      <button
+                        type="button"
+                        className="primary-button tiny"
+                        onClick={() => insert(message, code, 'replace')}
+                      >
+                        {autoAppliedId === message.id
+                          ? 'Applied'
+                          : insertedId === message.id
+                            ? 'Inserted'
+                            : 'Replace code'}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-button tiny"
+                        onClick={() => insert(message, code, 'append')}
+                      >
+                        Append
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-button tiny"
+                        onClick={() => void navigator.clipboard.writeText(message.content)}
+                      >
+                        Copy
+                      </button>
+                      {autoAppliedId === message.id && (
+                        <span className="assistant-applied">Applied automatically</span>
+                      )}
+                    </div>
+                  </>
                 )}
               </article>
             )

@@ -70,6 +70,7 @@ export function EditorPane({
   const vimDisposableRef = useRef<VimMode | null>(null)
 
   const decorationsRef = useRef<string[]>([])
+  const logpointDecorationsRef = useRef<string[]>([])
   const diagnosticsTimerRef = useRef<number | null>(null)
   const diagnosticsDisposablesRef = useRef<monaco.IDisposable[]>([])
   const refreshDiagnosticsRef = useRef<(() => void) | null>(null)
@@ -96,7 +97,7 @@ export function EditorPane({
       padding: { top: 14, bottom: 14 },
       lineNumbers: settings.lineNumbers ? 'on' : 'off',
       lineNumbersMinChars: 3,
-      glyphMargin: settings.inlineDiagnostics,
+      glyphMargin: true,
       folding: true,
       renderLineHighlight: settings.highlightActiveLine ? 'all' : 'none',
       renderWhitespace: settings.invisibles ? 'all' : 'selection',
@@ -169,6 +170,7 @@ export function EditorPane({
 
   useEffect(() => {
     decorationsRef.current = []
+    logpointDecorationsRef.current = []
     refreshDiagnosticsRef.current?.()
   }, [tabId, language])
 
@@ -331,6 +333,57 @@ export function EditorPane({
 
       refreshDiagnosticsRef.current = refreshDiagnostics
 
+      const toggleLogpoint = (lineNumber: number) => {
+        const model = editor.getModel()
+        if (!model) return
+        const line = Math.min(Math.max(1, lineNumber), model.getLineCount())
+        const content = model.getLineContent(line)
+        const marker = content.match(/(^|\s)\/\/\?.*$/)
+        editor.focus()
+        editor.pushUndoStop()
+        if (marker) {
+          const startColumn = content.length - marker[0].length + 1
+          editor.executeEdits('jssandbox-logpoint', [
+            {
+              range: new monaco.Range(line, startColumn, line, content.length + 1),
+              text: ''
+            }
+          ])
+        } else {
+          const column = content.length + 1
+          editor.executeEdits('jssandbox-logpoint', [
+            {
+              range: new monaco.Range(line, column, line, column),
+              text: content.trim() ? ' //?' : '//?'
+            }
+          ])
+        }
+        editor.pushUndoStop()
+      }
+
+      const refreshLogpoints = () => {
+        const model = editor.getModel()
+        if (!model) return
+        const decorations: monaco.editor.IModelDeltaDecoration[] = []
+        for (let line = 1; line <= model.getLineCount(); line += 1) {
+          if (/(^|\s)\/\/\?/.test(model.getLineContent(line))) {
+            decorations.push({
+              range: new monaco.Range(line, 1, line, 1),
+              options: {
+                glyphMarginClassName: 'jssandbox-logpoint',
+                glyphMarginHoverMessage: {
+                  value: 'Magic comment logpoint — click the gutter to toggle'
+                }
+              }
+            })
+          }
+        }
+        logpointDecorationsRef.current = editor.deltaDecorations(
+          logpointDecorationsRef.current,
+          decorations
+        )
+      }
+
       const debouncedRefresh = () => {
         if (diagnosticsTimerRef.current !== null) {
           window.clearTimeout(diagnosticsTimerRef.current)
@@ -339,10 +392,22 @@ export function EditorPane({
       }
 
       diagnosticsDisposablesRef.current.push(
-        editor.onDidChangeModelContent(debouncedRefresh),
+        editor.onDidChangeModelContent(() => {
+          debouncedRefresh()
+          refreshLogpoints()
+        }),
         editor.onDidChangeModel(() => {
           decorationsRef.current = []
+          logpointDecorationsRef.current = []
           debouncedRefresh()
+          refreshLogpoints()
+        }),
+        editor.onMouseDown((event) => {
+          if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return
+          const line = event.target.position?.lineNumber
+          if (!line) return
+          event.event.preventDefault?.()
+          toggleLogpoint(line)
         }),
         monaco.editor.onDidChangeMarkers((uris) => {
           const current = editor.getModel()
@@ -354,6 +419,7 @@ export function EditorPane({
       )
 
       refreshDiagnostics()
+      refreshLogpoints()
       onCursor({ line: 1, column: 1 })
     },
     [applyMarkers, onCursor, settings.tabSize, applyVimMode]

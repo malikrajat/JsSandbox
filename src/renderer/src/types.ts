@@ -51,6 +51,40 @@ export interface EnvVar {
   key: string
   value: string
   enabled: boolean
+  secret?: boolean
+}
+
+export interface ConsoleEntry {
+  id: number
+  kind: 'log' | 'info' | 'warn' | 'error' | 'debug' | 'trace' | 'result'
+  text: string
+  title?: string
+  line?: number
+  timestamp: number
+}
+
+export interface TimelineEntry {
+  id: number
+  line: number
+  status: 'ok' | 'error'
+  durationMs: number
+  text?: string
+}
+
+export interface RunRecord {
+  id: string
+  timestamp: number
+  code: string
+  language: Language
+  runtime: Runtime
+  cwd: string
+  envKeys: string[]
+  status: 'success' | 'error'
+  durationMs: number
+  entries: ConsoleEntry[]
+  timeline: TimelineEntry[]
+  pinned: boolean
+  packageHash?: string
 }
 
 export interface EditorSettings {

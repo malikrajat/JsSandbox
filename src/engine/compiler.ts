@@ -335,14 +335,14 @@ export function instrumentSnippet(source: string, language: Language): string {
       replacements.push({
         start,
         end,
-        text: `try{(${expressionText})}catch(__jssandboxError){globalThis.__JSSANDBOX_REPORT_ERROR__?.(${line}, __jssandboxError)};`
+        text: `var __jssandboxStart=performance.now();try{(${expressionText});globalThis.__JSSANDBOX_TIMELINE__?.(${line}, performance.now()-__jssandboxStart, 'ok', '')}catch(__jssandboxError){globalThis.__JSSANDBOX_TIMELINE__?.(${line}, performance.now()-__jssandboxStart, 'error', String(__jssandboxError?.message ?? __jssandboxError));globalThis.__JSSANDBOX_REPORT_ERROR__?.(${line}, __jssandboxError)};`
       })
       continue
     }
     replacements.push({
       start,
       end,
-      text: `try{globalThis.__JSSANDBOX_RESULT__?.(${line}, (${expressionText}))}catch(__jssandboxError){globalThis.__JSSANDBOX_REPORT_ERROR__?.(${line}, __jssandboxError)};`
+      text: `var __jssandboxStart=performance.now();try{const __jssandboxValue=(${expressionText});globalThis.__JSSANDBOX_RESULT__?.(${line}, __jssandboxValue);globalThis.__JSSANDBOX_TIMELINE__?.(${line}, performance.now()-__jssandboxStart, 'ok', '')}catch(__jssandboxError){globalThis.__JSSANDBOX_TIMELINE__?.(${line}, performance.now()-__jssandboxStart, 'error', String(__jssandboxError?.message ?? __jssandboxError));globalThis.__JSSANDBOX_REPORT_ERROR__?.(${line}, __jssandboxError)};`
     })
   }
 

@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Phase 7 P0 roadmap wave (12 features):**
+  - **Run Time Machine (SIG-01)** — every completed run records code,
+    language, runtime, cwd, environment keys, duration, package-manifest hash,
+    console entries and timeline; the last 50 unpinned runs plus all pinned runs
+    persist locally, with a Run history panel (`Ctrl/Cmd+Shift+H`, activity bar
+    or Tools menu) for inspecting, restoring code/output, pinning, deleting and
+    clearing runs.
+  - **Run Diff (SIG-02)** — compare two runs or the current editor side-by-side
+    for code and output diffs, timing delta and a copyable summary.
+  - **Bug Capsules (SIG-03)** — export a `.jssandbox` JSON capsule with app,
+    runtime and platform info, settings, workspace manifest/lockfile,
+    redacted environment keys, code, recorded run/timeline and reproduction
+    notes after reviewing the redaction preview; import opens the tab with its
+    recorded output or replays the run.
+  - **Standalone HTML Export (SIG-04)** — bundle the browser snippet with
+    esbuild into one self-contained offline HTML file with Preview, Code and
+    Output views, then reveal the saved file.
+  - **Expression timeline (DBG-01)** — compiler instrumentation reports each
+    top-level expression's line, status, duration and output across Node.js,
+    Browser and hybrid runs; the Console Timeline tab lists them and jumps to
+    the clicked line.
+  - **Logpoints (DBG-02)** — clicking an editor gutter glyph toggles a `//?`
+    magic comment on that line and shows a logpoint marker alongside the
+    existing magic-comment support.
+  - **Console search and filters (DBG-03)** — filter the current output by text
+    or regex and level, pin entries, group repeated logs and clear one group,
+    with clickable line links and copy actions.
+  - **Command palette and Quick Open (EXT-01, EXT-02)** — `Ctrl/Cmd+Shift+P`
+    or `F1` fuzzy-searches commands, settings, themes, snippets and actions;
+    `Ctrl/Cmd+P` quick-opens tabs, recent files and snippets.
+  - **Inline AI diff apply (AI-01)** — assistant code responses show a line
+    diff with per-hunk Accept/Reject, whole-response Replace/Append, opt-in
+    auto-apply and Undo last edit.
+  - **Secret environment variables (TRU-01)** — per-variable **Secret** toggle
+    masks values in Settings and redacts them from live output/timeline capture,
+    run history and bug capsules; standalone HTML exports omit environment
+    values.
+  - **Crash recovery (UX-12)** — a debounced local snapshot restores tabs and
+    the active tab's last output/timeline after a crash or forced restart.
+- New library tests for line diff/hunk apply, secret redaction, standalone HTML
+  output, bug capsule parsing and fuzzy matching (11 JS tests total), plus a
+  Rust `reveal_path`/workspace-preview/file-path IPC surface (`file_read_path`,
+  `workspace_preview`, `reveal_path`).
 - JavaScript/TypeScript unit test suite (`npm test` via the Node test runner,
   covering compiler success/hints/lenient fallback), expanded Rust unit tests
   (version/repository helpers, type-specifier and package-resolution helpers,
@@ -28,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Compiler instrumentation now also emits expression timeline records with
+  per-expression duration and error text for Node.js, Browser and hybrid runs;
+  the instrumentation check suite covers the timeline path (10 cases).
+- README documents the Phase 7 P0 workflows, new shortcuts, secret-redaction
+  scope and local-storage limitations for run history/crash recovery and
+  capsules.
 - README updated with accurate shortcuts, runtime-isolation wording, profile
   stats, AtlasGit links, security/limitations notes and Windows-only E2E check
   scope.
@@ -43,6 +92,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Secret environment variables (TRU-01) are redacted at output and timeline
+  capture time (enabled secret values of 3+ characters), from run history and
+  bug capsules, and capsule environment maps always write `[REDACTED]`.
+  Standalone HTML exports omit environment values. Values remain local
+  plaintext and reach snippets at runtime; redaction is best-effort
+  substring replacement and does not cover transformed output or AI requests.
 - Update downloads now require HTTPS (an explicit
   `JSSANDBOX_ALLOW_INSECURE_UPDATES=1` local-testing override permits plain
   HTTP), and Windows auto-installation requires and verifies a published SHA-256

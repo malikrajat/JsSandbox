@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LogLevel, RunLocation, RunRequest } from '../../../shared/types'
+import type { ConsoleEntry, TimelineEntry } from '../types'
 import { newId } from '../lib/storage'
+import { redactText } from '../lib/redact'
+
+export type { ConsoleEntry } from '../types'
 
 export type RunnerState = 'idle' | 'running' | 'success' | 'error'
-
-export interface ConsoleEntry {
-  id: number
-  kind: LogLevel | 'result'
-  text: string
-  title?: string
-  line?: number
-  timestamp: number
-}
 
 export interface RunMarker extends RunLocation {
   message: string
@@ -29,12 +24,14 @@ interface RunOptions {
   autoLog?: boolean
   loopProtection?: boolean
   showUndefined?: boolean
+  redactValues?: string[]
 }
 
 const BROWSER_TIMEOUT_MS = 20_000
 
 export function useRunner() {
   const [entries, setEntries] = useState<ConsoleEntry[]>([])
+  const [timeline, setTimeline] = useState<TimelineEntry[]>([])
   const [state, setState] = useState<RunnerState>('idle')
   const [durationMs, setDurationMs] = useState<number | null>(null)
   const [marker, setMarker] = useState<RunMarker | null>(null)
@@ -43,8 +40,10 @@ export function useRunner() {
 
   const runIdRef = useRef<string | null>(null)
   const counterRef = useRef(0)
+  const timelineCounterRef = useRef(0)
   const clearOnRunRef = useRef(true)
   const autoLogRef = useRef(true)
+  const redactRef = useRef<string[]>([])
 
   const browserSeqRef = useRef(0)
   const browserTokenRef = useRef(previewToken)
@@ -61,10 +60,34 @@ export function useRunner() {
         {
           id,
           kind,
-          text,
-          title,
+          text: redactText(text, redactRef.current),
+          title: title ? redactText(title, redactRef.current) : title,
           line,
           timestamp: Date.now()
+        }
+      ])
+    },
+    []
+  )
+
+  const pushTimeline = useCallback(
+    (
+      line: number | undefined,
+      status: 'ok' | 'error',
+      durationMs: number,
+      text?: string
+    ) => {
+      if (typeof line !== 'number' || !Number.isFinite(line) || line <= 0) return
+      const id = timelineCounterRef.current + 1
+      timelineCounterRef.current = id
+      setTimeline((previous) => [
+        ...previous,
+        {
+          id,
+          line: Math.round(line),
+          status,
+          durationMs: Math.max(0, Math.round(durationMs)),
+          text: text ? redactText(text, redactRef.current) : undefined
         }
       ])
     },
@@ -100,7 +123,10 @@ export function useRunner() {
     const unsubscribe = window.jssandbox.onRunEvent((event) => {
       if (event.kind === 'started') {
         runIdRef.current = event.runId
-        if (clearOnRunRef.current) setEntries([])
+        if (clearOnRunRef.current) {
+          setEntries([])
+          setTimeline([])
+        }
         setState('running')
         setDurationMs(null)
         setMarker(null)
@@ -121,10 +147,14 @@ export function useRunner() {
           break
         case 'clear':
           setEntries([])
+          setTimeline([])
           break
         case 'result':
           if (autoLogRef.current) append('result', event.text, undefined, event.line)
           setDurationMs(event.durationMs)
+          break
+        case 'timeline':
+          pushTimeline(event.line, event.status, event.durationMs, event.text)
           break
         case 'dom':
           setHybridHtml(event.html)
@@ -153,7 +183,7 @@ export function useRunner() {
     })
 
     return unsubscribe
-  }, [append])
+  }, [append, pushTimeline])
 
   useEffect(() => {
     const listener = (event: MessageEvent) => {
@@ -167,6 +197,7 @@ export function useRunner() {
             title?: string
             durationMs?: number
             line?: number
+            status?: string
             location?: RunLocation
           }
         | null
@@ -217,6 +248,7 @@ export function useRunner() {
         }
         case 'clear':
           setEntries([])
+          setTimeline([])
           break
         case 'result':
           if (autoLogRef.current) {
@@ -227,6 +259,14 @@ export function useRunner() {
               typeof data.line === 'number' ? data.line : undefined
             )
           }
+          break
+        case 'timeline':
+          pushTimeline(
+            typeof data.line === 'number' ? data.line : undefined,
+            data.status === 'error' ? 'error' : 'ok',
+            Number(data.durationMs) || 0,
+            typeof data.text === 'string' ? data.text : undefined
+          )
           break
         case 'error':
           append(
@@ -262,7 +302,7 @@ export function useRunner() {
 
     window.addEventListener('message', listener)
     return () => window.removeEventListener('message', listener)
-  }, [append, clearBrowserTimeout])
+  }, [append, clearBrowserTimeout, pushTimeline])
 
   useEffect(() => {
     return () => {
@@ -283,7 +323,10 @@ export function useRunner() {
       if (options?.loopProtection === false) {
         clearBrowserTimeout()
       }
-      if (options?.clearOnRun !== false) setEntries([])
+      if (options?.clearOnRun !== false) {
+        setEntries([])
+        setTimeline([])
+      }
       setState('running')
       setDurationMs(null)
       setMarker(null)
@@ -368,6 +411,7 @@ export function useRunner() {
       if (!request.code.trim()) return
       clearOnRunRef.current = options?.clearOnRun !== false
       autoLogRef.current = options?.autoLog !== false
+      redactRef.current = options?.redactValues ?? []
 
       if (request.runtime === 'browser') {
         await runBrowser(request, options)
@@ -395,11 +439,40 @@ export function useRunner() {
     runIdRef.current = null
     void window.jssandbox.cancel()
     setEntries([])
+    setTimeline([])
     setHybridHtml('')
     setState('idle')
     setDurationMs(null)
     setMarker(null)
   }, [stopBrowser])
+
+  const removeEntries = useCallback((ids: number[]) => {
+    if (ids.length === 0) return
+    const set = new Set(ids)
+    setEntries((previous) => previous.filter((entry) => !set.has(entry.id)))
+  }, [])
+
+  const restoreSnapshot = useCallback(
+    (snapshot: {
+      entries: ConsoleEntry[]
+      timeline: TimelineEntry[]
+      state: RunnerState
+      durationMs: number | null
+      marker: RunMarker | null
+    }) => {
+      counterRef.current = snapshot.entries.reduce((max, entry) => Math.max(max, entry.id), 0)
+      timelineCounterRef.current = snapshot.timeline.reduce(
+        (max, entry) => Math.max(max, entry.id),
+        0
+      )
+      setEntries(snapshot.entries)
+      setTimeline(snapshot.timeline)
+      setState(snapshot.state)
+      setDurationMs(snapshot.durationMs)
+      setMarker(snapshot.marker)
+    },
+    []
+  )
 
   const reportError = useCallback(
     (title: string, text: string) => {
@@ -411,6 +484,7 @@ export function useRunner() {
 
   return {
     entries,
+    timeline,
     state,
     durationMs,
     marker,
@@ -419,6 +493,8 @@ export function useRunner() {
     run,
     cancel,
     clear,
+    removeEntries,
+    restoreSnapshot,
     reportError
   }
 }

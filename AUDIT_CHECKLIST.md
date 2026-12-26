@@ -4,8 +4,8 @@ Audit date: 2026-12-26
 Scope: `src/`, `src-tauri/src/`, `src-tauri/*.json`, `scripts/`, `docs/`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `package.json`, `.github/`.
 
 Notes:
-- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, the open **Phase 4 security hardening items** were implemented on 2026-12-26, and **Phase 5 (testing/CI/lint) and Phase 6 (working-tree hygiene)** were completed on 2026-12-26. Completed items are marked `[x]` with resolution notes below. Remaining open items are the roadmap backlog in §7.
-- `npm run typecheck`, `npm run lint` (typecheck + instrumentation checks + `cargo fmt --check` + `cargo clippy -- -D warnings`), `npm test` (5 JS compiler tests), `npm run test:rust` (`cargo test --lib`, 25 tests), and `npm run smoke` (debug build + smoke script) pass. The E2E runner was verified with `npm run check:list` and `npm run check -- versions compiler-instrumentation browser`, and the Phase 4 CSP runtime check still passes (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working; Node runtime and app commands working).
+- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, the open **Phase 4 security hardening items** were implemented on 2026-12-26, **Phase 5 (testing/CI/lint) and Phase 6 (working-tree hygiene)** were completed on 2026-12-26, and **Phase 7** implemented the 12-item P0 roadmap wave on 2026-12-26 (see §7). Completed items are marked `[x]` with resolution notes below. Remaining open items are the other 104 roadmap items in §7.
+- `npm run typecheck`, `npm run lint` (typecheck + instrumentation checks + `cargo fmt --check` + `cargo clippy -- -D warnings`), `npm test` (11 JS tests), `npm run test:rust` (`cargo test --lib`, 25 tests), `npm run check:instrumentation` (10 cases), `npm run build:debug`, and `npm run check -- versions compiler-instrumentation browser roadmap-p0` pass. The Phase 4 CSP runtime check still passes (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working).
 - There are **no `TODO`, `FIXME`, `HACK` or `XXX` markers** in first-party source.
 - Open action checkboxes are left unchecked so this file can be used as the working checklist; `[x]` means resolved, and §8 uses checked boxes only for verified facts.
 
@@ -15,13 +15,13 @@ Notes:
 
 | Area | Status |
 | --- | --- |
-| Roadmap backlog (`ROADMAP.md`) | **116 / 116 items unchecked** — no roadmap feature is marked shipped, even where partial code exists |
+| Roadmap backlog (`ROADMAP.md`) | **12 / 116 items shipped, 104 open** — the Phase 7 P0 wave is marked done in `ROADMAP.md` and §7; all other roadmap items remain open |
 | Type checking / version consistency | Passing (`npm run typecheck`) |
-| Unit tests (JS/TS or Rust) | 5 JS compiler tests (`npm test` via Node test runner) + 25 Rust tests (`cargo test --lib`); compiler instrumentation regression (`npm run check:instrumentation`, 9 cases) still wired separately |
+| Unit tests (JS/TS or Rust) | 11 JS tests (5 compiler + 6 library: diff, redaction, HTML export, capsule parsing, fuzzy scoring) + 25 Rust tests (`cargo test --lib`); instrumentation regression (`npm run check:instrumentation`, 10 cases) wired separately |
 | Lint / format gates | Passing (`npm run fmt:check`, `npm run clippy --all-targets -- -D warnings`, `npm run lint`) |
-| E2E checks | 40 `scripts/check-*.mjs` scripts exist, Windows/WebView2 only; wired through `scripts/run-checks.mjs` (`npm run check -- <name>`, `check:all`, `check:packaged`, `check:list`) |
+| E2E checks | 41 `scripts/check-*.mjs` scripts exist, including `check-roadmap-p0.mjs`; Windows/WebView2 only, wired through `scripts/run-checks.mjs` (`npm run check -- <name>`, `check:all`, `check:packaged`, `check:list`) |
 | CI workflows | `.github/workflows/ci.yml` runs Linux typecheck/tests/lint/clippy and a Windows debug build + smoke test; `.github/workflows/gitlab-sync.yml` still mirrors to GitLab |
-| Release hygiene | Working tree clean; P0–P4 baseline and Phase 5/6 changes committed separately (see §6) |
+| Release hygiene | Phase 7 P0-wave changes committed separately; working tree clean after the Phase 7 commit (see §6) |
 
 ### Priority key
 - **P0** — broken behaviour, data/security risk, or user-visible half-implemented feature.
@@ -182,7 +182,7 @@ Notes:
 ## 5. Testing, CI & Maintainability Gaps
 
 - [x] **No unit tests at all** — repository-wide
-  - **Fixed (2026-12-26):** added `npm test` (`scripts/run-tests.mjs` using the Node test runner; `tests/compiler.test.mjs` has 5 cases covering JavaScript/TypeScript compilation, resolvable JSX/React, the missing-React hint, the browser Node-builtin hint, and the lenient unbundled fallback for runtime-only const-assignment errors). Expanded the Rust suite from 10 to 25 tests: `updates` (`compare_versions`, `normalize_repository` plus existing checksum/URL tests), `types_service` (`extract_specifiers`, package/subpath parsing, `export_target`, `locate_package_types`, `resolve_types_entry`), `packages` (`validate_spec`), `runner` (`sanitize_env`), `migration` (LevelDB varint/log/decode/write-batch parsing and one-time Electron import), and `secrets`. Added `npm run test:rust` and `npm run test:all`.
+  - **Fixed (2026-12-26):** added `npm test` (`scripts/run-tests.mjs` using the Node test runner; `tests/compiler.test.mjs` has 5 cases covering JavaScript/TypeScript compilation, resolvable JSX/React, the missing-React hint, the browser Node-builtin hint, and the lenient unbundled fallback for runtime-only const-assignment errors; Phase 7 added `tests/lib.test.mjs` with 6 cases for line diff/hunk apply, secret redaction, standalone HTML export, bug capsule parsing and fuzzy scoring). Expanded the Rust suite from 10 to 25 tests: `updates` (`compare_versions`, `normalize_repository` plus existing checksum/URL tests), `types_service` (`extract_specifiers`, package/subpath parsing, `export_target`, `locate_package_types`, `resolve_types_entry`), `packages` (`validate_spec`), `runner` (`sanitize_env`), `migration` (LevelDB varint/log/decode/write-batch parsing and one-time Electron import), and `secrets`. Added `npm run test:rust` and `npm run test:all`.
 
 - [x] **E2E check scripts are not wired into npm scripts or CI** — `package.json:18-43`, `scripts/check-*.mjs`, `.github/workflows/`
   - **Fixed (2026-12-26):** added `scripts/run-checks.mjs` with `npm run check -- <names...>`, `npm run check:all` (non-packaged suite), `npm run check:packaged` (release build), and `npm run check:list`; the runner resolves bare or `check-*` names, preflights the required executable, runs checks sequentially and summarizes failures. README Development documents the commands and check index. Added `.github/workflows/ci.yml`: a Linux job runs `npm run typecheck`, `npm test`, `npm run test:rust`, `npm run check:instrumentation`, `npm run fmt:check` and `npm run clippy`; a Windows job runs `npm run smoke` (debug build + smoke). The Windows-only E2E suite remains a manual runner and is not yet part of CI.
@@ -218,17 +218,21 @@ Notes:
 - [x] **README duplicate/formatting cleanup** — duplicate `## Author` (`README.md:443,621`), missing blank line before `---` in some added table sections, trailing extra blank lines in Sponsor section.
   - **Fixed (2026-12-26):** duplicate `## Author` removed in P1 docs pass; missing blank line before `---` after the HabitPilot table row fixed; Sponsor section trailing spacing cleaned when the sponsor screenshot was added.
 
+- [x] **Phase 7 P0-wave changes committed and verified**
+  - **Done (2026-12-26):** implemented and committed the 12 P0 roadmap items (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`), their Rust IPC surface (`file_read_path`, `workspace_preview`, `reveal_path`, timeline events), focused JS/Rust tests and docs (README, CHANGELOG, `ROADMAP.md`, this checklist) as the Phase 7 commit. Working tree is clean; generated engine/Node/build artifacts stay ignored.
+  - Validation: `npm run typecheck`, `npm test` (11 tests), `npm run test:rust` (25 tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- versions compiler-instrumentation browser roadmap-p0` and `npm run smoke` pass; `check-roadmap-p0.mjs` drives the debug app through secret redaction, crash recovery, timeline, run history/restore/pin/diff, console filters/grouping, capsule preview, quick open and gutter logpoint click.
+
 ---
 
-## 7. ROADMAP Backlog — All 116 Items Open
+## 7. ROADMAP Backlog — 104 of 116 Items Open
 
-`ROADMAP.md` marks **every** item unchecked. No feature IDs are marked shipped, even where partial groundwork exists (noted in parentheses). This is the full checklist index; details live in `ROADMAP.md`.
+`ROADMAP.md` now marks the 12-item Phase 7 P0 wave shipped (2026-12-26) and leaves the other 104 items unchecked; partial groundwork for still-open items is noted in parentheses. This is the full checklist index; details live in `ROADMAP.md`.
 
 ### Signature bets (11)
-- [ ] `SIG-01` Run Time Machine
-- [ ] `SIG-02` Run Diff
-- [ ] `SIG-03` Bug Capsule
-- [ ] `SIG-04` Standalone HTML Export
+- [x] `SIG-01` Run Time Machine — **Done (Phase 7, 2026-12-26):** run snapshots persisted in `localStorage` (`jssandbox:runs.v1`, last 50 unpinned + pinned); Run history panel restores code/output, pins, deletes and clears (`useRunHistory`, `RunsPanel`, `App.tsx`).
+- [x] `SIG-02` Run Diff — **Done (Phase 7, 2026-12-26):** side-by-side code/output diff for two runs or current editor, timing delta and copy summary (`RunsPanel`, `lib/diff.ts`).
+- [x] `SIG-03` Bug Capsule — **Done (Phase 7, 2026-12-26):** `.jssandbox` JSON export with redaction preview, workspace manifest/lockfile, recorded run/timeline and notes; import opens tab with recorded output or replays the run (`lib/capsule.ts`, `BugCapsuleDialog`, `CapsuleImportDialog`).
+- [x] `SIG-04` Standalone HTML Export — **Done (Phase 7, 2026-12-26):** browser bundle inlined into one offline HTML file with Preview/Code/Output toggles, save and reveal (`lib/exportHtml.ts`, `App.tsx`, `reveal_path`).
 - [ ] `SIG-05` Test & Benchmark Lab
 - [ ] `SIG-06` Runtime Matrix
 - [ ] `SIG-07` Chatbook
@@ -238,9 +242,9 @@ Notes:
 - [ ] `SIG-11` Plugin API
 
 ### A. Execution and debugging (13)
-- [ ] `DBG-01` Expression timeline
-- [ ] `DBG-02` Logpoints + Magic Comments *(partial: `//?` magic comments now evaluate/log in Node, Browser and hybrid; gutter logpoint click remains)*
-- [ ] `DBG-03` Console search and filters
+- [x] `DBG-01` Expression timeline — **Done (Phase 7, 2026-12-26):** instrumentation emits line/status/duration/output per top-level expression across Node.js, Browser and hybrid; Console Timeline tab jumps to the clicked line (`compiler.ts`, `runner.ts`, `webview.html`, `ConsolePane`).
+- [x] `DBG-02` Logpoints + Magic Comments — **Done (Phase 7, 2026-12-26):** `//?` magic comments evaluate across all runtimes and clicking the editor gutter toggles a logpoint `//?` comment with gutter glyph markers (`EditorPane`).
+- [x] `DBG-03` Console search and filters — **Done (Phase 7, 2026-12-26):** text/regex and level filters, pinning, repeated-log grouping, clear-group, copy and line jump for current-run output (`ConsolePane`); earlier runs are browsed in Run history/Run diff.
 - [ ] `DBG-04` Error explainer
 - [ ] `DBG-05` Async inspector
 - [ ] `DBG-06` Network inspector
@@ -313,7 +317,7 @@ Notes:
 - [ ] `SHR-09` Teaching pack export
 
 ### G. AI that is different (10)
-- [ ] `AI-01` Inline diff apply *(anti-goal partially violated: auto-apply replaces code without diff/undo)*
+- [x] `AI-01` Inline diff apply — **Done (Phase 7, 2026-12-26):** assistant code responses render an inline line diff with per-hunk Accept/Reject, Replace/Append, opt-in auto-apply and Undo last edit (`AssistantPanel`, `lib/diff.ts`, `App.tsx`).
 - [ ] `AI-02` Explain this run
 - [ ] `AI-03` Fix from error + verify
 - [ ] `AI-04` Generate tests + run
@@ -325,8 +329,8 @@ Notes:
 - [ ] `AI-10` Conversation history *(partial: in-memory only, lost on reload)*
 
 ### H. Extensibility and automation (9)
-- [ ] `EXT-01` Command palette
-- [ ] `EXT-02` Quick open
+- [x] `EXT-01` Command palette — **Done (Phase 7, 2026-12-26):** `Ctrl/Cmd+Shift+P`/`F1` fuzzy-search commands, settings sections, themes, saved snippets and actions (`CommandPalette`, `lib/fuzzy.ts`, Tools menu, activity bar).
+- [x] `EXT-02` Quick open — **Done (Phase 7, 2026-12-26):** `Ctrl/Cmd+P` fuzzy-opens tabs, saved snippets, recently opened files and open/browse actions (`QuickOpen`, `useRecentFiles`).
 - [ ] `EXT-03` GitHub Action / CI recipe
 - [ ] `EXT-04` User scripts/macros
 - [ ] `EXT-05` URL scheme/deep links
@@ -347,10 +351,10 @@ Notes:
 - [ ] `UX-09` Tray and global hotkey
 - [ ] `UX-10` Breadcrumbs and symbol outline
 - [ ] `UX-11` Inline color picker/image preview
-- [ ] `UX-12` Crash recovery *(partial: localStorage persistence of tabs/settings/env, debounced 250 ms; no output/notebook recovery)*
+- [x] `UX-12` Crash recovery — **Done (Phase 7, 2026-12-26):** tabs persist and a debounced active-tab output/timeline snapshot (`jssandbox:crash-session.v1`) restores after reload when tab and code match (`App.tsx`, `useRunner.restoreSnapshot`); no notebook mode exists yet.
 
 ### J. Trust and local-first (6)
-- [ ] `TRU-01` Secret environment variables *(current env vars are plaintext; explicitly documented)*
+- [x] `TRU-01` Secret environment variables — **Done (Phase 7, 2026-12-26):** per-variable Secret toggle masks the UI input; enabled secret values (3+ chars) are redacted in live output/timeline, run history and bug capsules; capsule env values are always `[REDACTED]` and standalone HTML omits env values (`lib/redact.ts`, `SettingsDialog`, `useEnvVars`, `App.tsx`). Values remain local plaintext at rest and reach snippets at runtime (documented in README).
 - [ ] `TRU-02` Audit log
 - [ ] `TRU-03` Package safety check
 - [ ] `TRU-04` Encrypted workspace vault
@@ -389,7 +393,8 @@ Notes:
 - [x] P2 runtime smoke in the rebuilt debug app confirmed `console.table` renders a table, `//?` magic comments log values, final variable initializers retain their value in async callbacks, and the Sponsor screenshot renders.
 - [x] Phase 4 checks: `cargo test --lib` passes 10 tests (update URL/checksum parsing, asset selection, conditional exports, provider keys, env flags); `scripts/prepare-node.mjs` passes `node --check` and rejects a deliberately corrupted archive against nodejs.org `SHASUMS256.txt`; `scripts/check-*.mjs` HTTP mock update feeds set the explicit insecure-update override and include checksums/digests.
 - [x] Phase 4 CSP runtime check in the rebuilt debug app: main-window external `fetch('https://example.com/')` is blocked by the `connect-src` CSP, while the browser preview runs `new Function('return 40 + 2')()`, fetches a local HTTP server, renders DOM, and the Node runtime plus Tauri app commands still work.
-- [x] Phase 5 local checks: `npm run lint` passes (typecheck + 9 instrumentation cases + `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings`); `npm test` passes 5 JS compiler tests; `npm run test:rust` passes 25 Rust tests; `npm run check:list` lists 40 checks and `npm run check -- versions compiler-instrumentation browser` passes through the new runner; `npm run smoke` passes (debug build + smoke script). The GitHub Actions workflow mirrors these local checks plus `npm run smoke` on Windows; it has been validated by file review and local equivalent commands, not yet by a remote Actions run.
+- [x] Phase 5/7 local checks: `npm run lint` passes (typecheck + 10 instrumentation cases + `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings`); `npm test` passes 11 JS tests (compiler + library helpers); `npm run test:rust` passes 25 Rust tests; `npm run check:list` lists 41 checks and `npm run check -- versions compiler-instrumentation browser roadmap-p0` passes through the runner; `npm run smoke` passes (debug build + smoke script). The GitHub Actions workflow mirrors these local checks plus `npm run smoke` on Windows; it has been validated by file review and local equivalent commands, not yet by a remote Actions run.
+- [x] Phase 7 P0-wave runtime check (`scripts/check-roadmap-p0.mjs`) in the rebuilt debug app: secret env value is shown as `[REDACTED]` in console output and absent from `jssandbox:runs.v1`; reload restores the code and output (crash recovery); Timeline lists expression rows; Run history restores code, persists a pin and shows diff columns; Console search/regex filter, repeated-log grouping and clear-group work; Bug Capsule preview redacts env values; Quick Open lists results; clicking the editor gutter toggles a `//?` logpoint. Unit tests cover line diff/hunk apply, redaction, standalone HTML template, capsule parsing and fuzzy scoring. The standalone HTML output was also opened offline in Edge (headless): Preview rendered the DOM, Output captured the console log and result, Code view displayed the source, and no network requests were made.
 
 ---
 
@@ -404,4 +409,6 @@ Notes:
 5. **Tests, lint & CI (Phase 5) — completed 2026-12-26**: added JS compiler tests (`npm test`), expanded Rust tests to 25, added `lint`/`fmt:check`/`clippy` gates, wired the 40 `check-*.mjs` scripts through `scripts/run-checks.mjs` (`check`, `check:all`, `check:packaged`, `check:list`), and added `.github/workflows/ci.yml` (Linux checks + Windows smoke).
    - Verified with `npm run lint`, `npm run test:all`, `npm run check:list`, `npm run check -- versions compiler-instrumentation browser`, `npm run build:debug`, and `npm run smoke`.
 6. **Release hygiene (Phase 6) — completed 2026-12-26**: committed the P0–P4 working tree as `8f03354`, committed Phase 5/6 changes separately, and left no uncommitted source changes or generated artifacts.
-7. **Roadmap (open)**: 116 roadmap items remain unchecked; start with the documented P0 wave (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`) one area at a time.
+7. **Roadmap P0 wave (Phase 7) — completed 2026-12-26**: implemented `SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01` and `UX-12` with Rust IPC support, focused unit tests, an E2E roadmap check, and README/CHANGELOG/ROADMAP/checklist updates.
+   - Verified with `npm run typecheck`, `npm run test:all` (11 JS + 25 Rust tests), `npm run check:instrumentation` (10 cases), `npm run lint`, `npm run build:debug`, `npm run check -- versions compiler-instrumentation browser roadmap-p0` and `npm run smoke`.
+8. **Roadmap remaining (open)**: 104 of 116 roadmap items remain unchecked; continue with the Proof wave (`SIG-05`, `SIG-06`, …) one area at a time.

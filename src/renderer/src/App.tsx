@@ -13,13 +13,19 @@ import type {
   Language,
   Runtime,
   UpdateCheckResult,
-  UpdateDownloadProgress
+  UpdateDownloadProgress,
+  WorkspacePreview
 } from '../../shared/types'
 import { AboutDialog, type AboutTab } from './components/AboutDialog'
 import { ActivityBar } from './components/ActivityBar'
 import { AssistantPanel } from './components/AssistantPanel'
+import { BugCapsuleDialog } from './components/BugCapsuleDialog'
+import { CapsuleImportDialog } from './components/CapsuleImportDialog'
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { ConsolePane } from './components/ConsolePane'
 import { EditorPane, IGNORED_INLINE_CODES, markerCode } from './components/EditorPane'
+import { QuickOpen, type QuickOpenItem } from './components/QuickOpen'
+import { RunsPanel } from './components/RunsPanel'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { SnippetLibrary } from './components/SnippetLibrary'
 import { StatusBar } from './components/StatusBar'
@@ -29,10 +35,14 @@ import { UpdatePrompt } from './components/UpdatePrompt'
 import { useAiConfig } from './hooks/useAiConfig'
 import { useEnvVars } from './hooks/useEnvVars'
 import { usePackageTypes } from './hooks/usePackageTypes'
-import { useRunner } from './hooks/useRunner'
+import { useRecentFiles } from './hooks/useRecentFiles'
+import { useRunHistory } from './hooks/useRunHistory'
+import { useRunner, type RunnerState } from './hooks/useRunner'
 import { useSettings } from './hooks/useSettings'
 import { useSnippets } from './hooks/useSnippets'
 import { useTabs } from './hooks/useTabs'
+import { parseBugCapsule, type BugCapsule } from './lib/capsule'
+import { buildStandaloneHtml } from './lib/exportHtml'
 import { formatSnippet } from './lib/format'
 import {
   PROJECT_DOCS_URL,
@@ -41,14 +51,19 @@ import {
   PROJECT_SPONSOR_URL,
   PROJECT_TWITTER_URL
 } from './lib/project'
-import { clamp, readString, writeString } from './lib/storage'
+import { REDACTED, redactEntries, redactText, secretRedactionList } from './lib/redact'
+import { clamp, readJson, readString, writeJson, writeString } from './lib/storage'
 import {
   DEFAULT_SETTINGS,
   LANGUAGE_LABELS,
+  THEMES,
   getAiProvider,
   isLightTheme,
+  type ConsoleEntry,
+  type RunRecord,
   type ThemeId,
   type ThemeMode,
+  type TimelineEntry,
   type WorkspaceLayout
 } from './types'
 import { GlobeIcon, TrashIcon } from './components/icons'
@@ -61,6 +76,34 @@ body{display:grid;place-items:center;font-size:13px}
 </style></head><body>Run DOM code to see a hybrid preview</body></html>`
 
 const AUTO_UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000
+const CRASH_SESSION_KEY = 'jssandbox:crash-session.v1'
+
+interface CrashSnapshot {
+  tabId: string
+  code: string
+  entries: ConsoleEntry[]
+  timeline: TimelineEntry[]
+  state: RunnerState
+  durationMs: number | null
+  marker: RunMarkerLike | null
+  timestamp: number
+}
+
+interface RunMarkerLike {
+  line: number
+  column: number
+  length: number
+  message: string
+}
+
+function simpleHash(text: string): string {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
 
 type EditorMenuCommand =
   | 'undo'
@@ -157,6 +200,21 @@ export default function App() {
   const { envVars, add: addEnv, update: updateEnv, remove: removeEnv } = useEnvVars()
   const { snippets, save: saveSnippet, remove: deleteSnippet } = useSnippets()
   const { config: aiConfig, update: updateAiConfig } = useAiConfig()
+  const { runs, addRun, togglePin, removeRun, clearRuns } = useRunHistory()
+  const { recentFiles, addRecentFile } = useRecentFiles()
+
+  const secretValues = useMemo(() => secretRedactionList(envVars), [envVars])
+  const allEnvValues = useMemo(
+    () =>
+      [
+        ...new Set(
+          envVars
+            .filter((entry) => entry.enabled && entry.value.length >= 3)
+            .map((entry) => entry.value)
+        )
+      ].sort((left, right) => right.length - left.length),
+    [envVars]
+  )
 
   const [cwd, setCwd] = useState(() => readString('jssandbox:cwd', ''))
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
@@ -181,6 +239,17 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null)
+  const [timelineView, setTimelineView] = useState(false)
+  const [runsOpen, setRunsOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false)
+  const [capsuleOpen, setCapsuleOpen] = useState(false)
+  const [capsuleBase, setCapsuleBase] = useState<Omit<BugCapsule, 'notes'> | null>(null)
+  const [pendingCapsule, setPendingCapsule] = useState<{
+    capsule: BugCapsule
+    path: string
+    name: string
+  } | null>(null)
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true
   )
@@ -192,9 +261,21 @@ export default function App() {
   const updateCheckBusyRef = useRef(false)
   const autoUpdateKeyRef = useRef('')
   const toastTimerRef = useRef<number | null>(null)
+  const runMetaRef = useRef<{
+    id: string
+    code: string
+    language: Language
+    runtime: Runtime
+    cwd: string
+    envKeys: string[]
+  } | null>(null)
+  const recordedRunRef = useRef('')
+  const crashRestoreAttemptedRef = useRef(false)
+  const skipTabClearRef = useRef(false)
 
   const {
     entries,
+    timeline,
     state,
     durationMs,
     marker,
@@ -203,6 +284,8 @@ export default function App() {
     run,
     cancel,
     clear,
+    removeEntries,
+    restoreSnapshot,
     reportError
   } = useRunner()
 
@@ -379,11 +462,12 @@ export default function App() {
         preview: settings.defaultRuntime !== 'node',
         filePath: file.path
       })
+      addRecentFile(file.path)
       showToast(`Opened ${file.name}`)
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
     }
-  }, [addTab, clear, settings.defaultRuntime, showToast])
+  }, [addRecentFile, addTab, clear, settings.defaultRuntime, showToast])
 
   const handleSaveFile = useCallback(
     async (saveAs = false) => {
@@ -397,12 +481,13 @@ export default function App() {
         })
         if (!result) return
         updateActive({ filePath: result.path, name: result.name })
+        addRecentFile(result.path)
         showToast(`Saved ${result.name}`)
       } catch (error) {
         showToast(error instanceof Error ? error.message : String(error), 'error')
       }
     },
-    [activeTab, showToast, updateActive]
+    [activeTab, addRecentFile, showToast, updateActive]
   )
 
   const nudgeFontSize = useCallback(
@@ -639,10 +724,88 @@ export default function App() {
   }, [previewSplit])
 
   useEffect(() => {
-    clear()
+    if (skipTabClearRef.current) {
+      skipTabClearRef.current = false
+    } else {
+      clear()
+    }
     lastRunKey.current = null
     setCursor({ line: 1, column: 1 })
   }, [activeId, clear])
+
+  useEffect(() => {
+    if (crashRestoreAttemptedRef.current) return
+    crashRestoreAttemptedRef.current = true
+    const snapshot = readJson<CrashSnapshot | null>(CRASH_SESSION_KEY, null)
+    if (!snapshot || snapshot.tabId !== activeTab.id || snapshot.code !== activeTab.code) return
+    if (!Array.isArray(snapshot.entries) || !Array.isArray(snapshot.timeline)) return
+    restoreSnapshot({
+      entries: snapshot.entries,
+      timeline: snapshot.timeline,
+      state: snapshot.state === 'error' ? 'error' : snapshot.state === 'success' ? 'success' : 'idle',
+      durationMs: typeof snapshot.durationMs === 'number' ? snapshot.durationMs : null,
+      marker: snapshot.marker
+    })
+  }, [activeTab.code, activeTab.id, restoreSnapshot])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (state === 'idle' && entries.length === 0 && timeline.length === 0) {
+        try {
+          localStorage.removeItem(CRASH_SESSION_KEY)
+        } catch {
+          // Storage is optional.
+        }
+        return
+      }
+      writeJson(CRASH_SESSION_KEY, {
+        tabId: activeTab.id,
+        code: activeTab.code,
+        entries,
+        timeline,
+        state,
+        durationMs,
+        marker,
+        timestamp: Date.now()
+      } satisfies CrashSnapshot)
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [activeTab.code, activeTab.id, durationMs, entries, marker, state, timeline])
+
+  useEffect(() => {
+    if (state !== 'success' && state !== 'error') return
+    const meta = runMetaRef.current
+    if (!meta || recordedRunRef.current === meta.id) return
+    recordedRunRef.current = meta.id
+    runMetaRef.current = null
+    const status = state
+    const duration = durationMs ?? 0
+    const redactedEntries = redactEntries(entries, secretValues)
+    const redactedTimeline = timeline.map((entry) => ({
+      ...entry,
+      text: entry.text ? redactText(entry.text, secretValues) : entry.text
+    }))
+    const baseRecord: Omit<RunRecord, 'id' | 'timestamp' | 'pinned' | 'packageHash'> = {
+      code: meta.code,
+      language: meta.language,
+      runtime: meta.runtime,
+      cwd: meta.cwd,
+      envKeys: meta.envKeys,
+      status,
+      durationMs: duration,
+      entries: redactedEntries,
+      timeline: redactedTimeline
+    }
+    void window.jssandbox
+      .workspacePreview(meta.cwd)
+      .then((preview) => {
+        const manifest = `${preview.packageJson ?? ''}\n${preview.packageLock ?? ''}`
+        addRun({ ...baseRecord, packageHash: manifest.trim() ? simpleHash(manifest) : undefined })
+      })
+      .catch(() => {
+        addRun(baseRecord)
+      })
+  }, [addRun, durationMs, entries, secretValues, state, timeline])
 
   const execute = useCallback(
     async (options?: { force?: boolean }) => {
@@ -660,6 +823,14 @@ export default function App() {
 
       lastRunKey.current = makeRunKey(codeToRun)
       if (codeToRun !== activeTab.code) updateActive({ code: codeToRun })
+      runMetaRef.current = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        code: codeToRun,
+        language: activeTab.language,
+        runtime: activeTab.runtime,
+        cwd,
+        envKeys: Object.keys(envRecord).sort()
+      }
 
       try {
         await run(
@@ -676,7 +847,8 @@ export default function App() {
             clearOnRun: settings.clearOnRun,
             autoLog: settings.autoLog,
             loopProtection: settings.loopProtection,
-            showUndefined: settings.showUndefined
+            showUndefined: settings.showUndefined,
+            redactValues: secretValues
           }
         )
       } catch (error) {
@@ -696,6 +868,7 @@ export default function App() {
       reportError,
       run,
       runKey,
+      secretValues,
       settings,
       showToast,
       updateActive
@@ -759,7 +932,19 @@ export default function App() {
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
-      if (settingsOpen || snippetsOpen || aboutOpen || updateOpen) return
+      if (
+        settingsOpen ||
+        snippetsOpen ||
+        aboutOpen ||
+        updateOpen ||
+        runsOpen ||
+        capsuleOpen ||
+        pendingCapsule !== null ||
+        paletteOpen ||
+        quickOpenOpen
+      ) {
+        return
+      }
 
       const modifier = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
@@ -778,6 +963,11 @@ export default function App() {
       }
 
       if (!modifier) {
+        if (event.key === 'F1') {
+          consume()
+          setPaletteOpen(true)
+          return
+        }
         if (event.altKey && event.shiftKey && key === 'f') {
           consume()
           void handleFormat()
@@ -787,6 +977,24 @@ export default function App() {
           consume()
           setAssistantOpen(false)
         }
+        return
+      }
+
+      if (event.shiftKey && key === 'p') {
+        consume()
+        setPaletteOpen(true)
+        return
+      }
+
+      if (!event.shiftKey && key === 'p') {
+        consume()
+        setQuickOpenOpen(true)
+        return
+      }
+
+      if (event.shiftKey && key === 'h') {
+        consume()
+        setRunsOpen(true)
         return
       }
 
@@ -913,6 +1121,7 @@ export default function App() {
     aboutOpen,
     assistantOpen,
     cancel,
+    capsuleOpen,
     clear,
     handleCloseTab,
     handleFormat,
@@ -921,8 +1130,12 @@ export default function App() {
     handleToggleMagicComment,
     nudgeFontSize,
     openSettings,
+    paletteOpen,
+    pendingCapsule,
+    quickOpenOpen,
     reopenClosedTab,
     runEditorCommand,
+    runsOpen,
     settingsOpen,
     snippetsOpen,
     updateOpen,
@@ -1085,6 +1298,274 @@ export default function App() {
     showToast(`Restored ${aiUndo.name} to its previous code.`)
   }, [aiUndo, showToast, tabs, updateTab])
 
+  const handleJumpToLine = useCallback((line: number) => {
+    const monaco = window.__jssandboxMonaco
+    const editor = monaco?.editor.getEditors()[0]
+    if (!editor) return
+    const target = Math.max(1, line)
+    editor.revealLineInCenter(target)
+    editor.setPosition({ lineNumber: target, column: 1 })
+    editor.focus()
+  }, [])
+
+  const handleRestoreRun = useCallback(
+    (record: RunRecord) => {
+      updateActive({
+        code: record.code,
+        language: record.language,
+        runtime: record.runtime,
+        preview: record.runtime !== 'node'
+      })
+      restoreSnapshot({
+        entries: record.entries,
+        timeline: record.timeline,
+        state: record.status,
+        durationMs: record.durationMs,
+        marker: null
+      })
+      lastRunKey.current = null
+      showToast('Restored code and output from run history.')
+    },
+    [restoreSnapshot, showToast, updateActive]
+  )
+
+  const handleCopySummary = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text)
+        showToast('Diff summary copied.')
+      } catch {
+        showToast('Could not copy the diff summary.', 'error')
+      }
+    },
+    [showToast]
+  )
+
+  const openRecentFile = useCallback(
+    async (path: string) => {
+      try {
+        const file = await window.jssandbox.readFilePath(path)
+        clear()
+        lastRunKey.current = null
+        addTab({
+          name: file.name,
+          code: file.content,
+          language: languageFromPath(file.path),
+          runtime: settings.defaultRuntime,
+          preview: settings.defaultRuntime !== 'node',
+          filePath: file.path
+        })
+        addRecentFile(file.path)
+        showToast(`Opened ${file.name}`)
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error')
+      }
+    },
+    [addRecentFile, addTab, clear, settings.defaultRuntime, showToast]
+  )
+
+  const openBugCapsuleExport = useCallback(async () => {
+    try {
+      const preview = await window.jssandbox.workspacePreview(cwd).catch(
+        () => ({}) as WorkspacePreview
+      )
+      const latest = runs[0] ?? null
+      const capsuleEntries = redactEntries(latest ? latest.entries : entries, allEnvValues)
+      const capsuleTimeline = (latest ? latest.timeline : timeline).map((entry) => ({
+        ...entry,
+        text: entry.text ? redactText(entry.text, allEnvValues) : entry.text
+      }))
+      const status = latest
+        ? latest.status
+        : state === 'error'
+          ? 'error'
+          : state === 'success'
+            ? 'success'
+            : null
+      const capsule: Omit<BugCapsule, 'notes'> = {
+        format: 'jssandbox-capsule',
+        version: 1,
+        createdAt: new Date().toISOString(),
+        app: {
+          version: appInfo?.version ?? 'unknown',
+          tauri: appInfo?.tauri ?? 'unknown',
+          node: appInfo?.node ?? 'unknown',
+          webview: appInfo?.webview ?? 'unknown',
+          platform: appInfo?.platform ?? 'unknown'
+        },
+        code: redactText(latest ? latest.code : activeTab.code, allEnvValues),
+        language: latest?.language ?? activeTab.language,
+        runtime: latest?.runtime ?? activeTab.runtime,
+        cwd: latest?.cwd ?? cwd,
+        settings: {
+          theme: settings.theme,
+          themeMode: settings.themeMode,
+          defaultRuntime: settings.defaultRuntime,
+          defaultLanguage: settings.defaultLanguage,
+          autoRun: settings.autoRun,
+          showUndefined: settings.showUndefined,
+          loopProtection: settings.loopProtection
+        },
+        workspace:
+          preview.packageJson || preview.packageLock || preview.packageManager
+            ? {
+                packageManager: preview.packageManager,
+                packageJson: preview.packageJson,
+                packageLock: preview.packageLock
+              }
+            : undefined,
+        environment: Object.fromEntries(
+          envVars
+            .filter((entry) => entry.key.trim())
+            .map((entry) => [entry.key.trim(), REDACTED])
+        ),
+        run:
+          status !== null
+            ? {
+                timestamp: latest?.timestamp ?? Date.now(),
+                status,
+                durationMs: latest?.durationMs ?? durationMs ?? 0,
+                entries: capsuleEntries,
+                timeline: capsuleTimeline
+              }
+            : undefined
+      }
+      setCapsuleBase(capsule)
+      setCapsuleOpen(true)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [
+    activeTab.code,
+    activeTab.language,
+    activeTab.runtime,
+    allEnvValues,
+    appInfo,
+    cwd,
+    durationMs,
+    entries,
+    envVars,
+    runs,
+    settings,
+    showToast,
+    state,
+    timeline
+  ])
+
+  const handleExportCapsule = useCallback(
+    async (notes: string) => {
+      if (!capsuleBase) return
+      try {
+        const result = await window.jssandbox.saveFile({
+          suggestedName: `JsSandbox-${appInfo?.version ?? '3.0.0'}-capsule.jssandbox`,
+          content: JSON.stringify({ ...capsuleBase, notes }, null, 2)
+        })
+        if (!result) return
+        setCapsuleOpen(false)
+        addRecentFile(result.path)
+        showToast(`Saved bug capsule ${result.name}.`)
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error')
+      }
+    },
+    [addRecentFile, appInfo?.version, capsuleBase, showToast]
+  )
+
+  const handleImportCapsule = useCallback(async () => {
+    try {
+      const file = await window.jssandbox.openFile()
+      if (!file) return
+      const capsule = parseBugCapsule(file.content)
+      if (!capsule) {
+        showToast('That file is not a valid JsSandbox bug capsule.', 'error')
+        return
+      }
+      setPendingCapsule({ capsule, path: file.path, name: file.name })
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [showToast])
+
+  const openCapsule = useCallback(
+    (replay: boolean) => {
+      if (!pendingCapsule) return
+      const { capsule, path, name } = pendingCapsule
+      clear()
+      lastRunKey.current = null
+      skipTabClearRef.current = true
+      addTab({
+        name:
+          capsule.notes.trim().slice(0, 48) ||
+          name.replace(/\.jssandbox$/i, '') ||
+          'Bug capsule',
+        code: capsule.code,
+        language: capsule.language,
+        runtime: capsule.runtime,
+        preview: capsule.runtime !== 'node'
+      })
+      if (path) addRecentFile(path)
+      if (!replay && capsule.run) {
+        restoreSnapshot({
+          entries: capsule.run.entries,
+          timeline: capsule.run.timeline,
+          state: capsule.run.status,
+          durationMs: capsule.run.durationMs,
+          marker: null
+        })
+      }
+      setPendingCapsule(null)
+      if (replay) {
+        showToast(`Imported ${name} — replaying the run…`)
+        window.setTimeout(() => {
+          void executeRef.current({ force: true })
+        }, 90)
+      } else {
+        showToast(
+          capsule.run
+            ? `Imported bug capsule from ${name} with its recorded output.`
+            : `Imported bug capsule from ${name}.`
+        )
+      }
+    },
+    [addRecentFile, addTab, clear, pendingCapsule, restoreSnapshot, showToast]
+  )
+
+  const handleExportHtml = useCallback(async () => {
+    if (!activeTab.code.trim()) {
+      showToast('Nothing to export yet.', 'error')
+      return
+    }
+    try {
+      const compiled = await window.jssandbox.compile({
+        code: activeTab.code,
+        language: activeTab.language,
+        cwd,
+        runtime: 'browser'
+      })
+      if (!compiled.ok || !compiled.code) {
+        showToast(compiled.error?.text ?? 'Could not compile this snippet for export.', 'error')
+        return
+      }
+      const html = buildStandaloneHtml({
+        title: activeTab.name,
+        source: activeTab.code,
+        compiledCode: compiled.code
+      })
+      const base =
+        baseName(activeTab.filePath || activeTab.name).replace(/\.[^.]+$/, '') || 'JsSandbox'
+      const result = await window.jssandbox.saveFile({
+        suggestedName: `${base}.html`,
+        content: html
+      })
+      if (!result) return
+      addRecentFile(result.path)
+      showToast(`Exported ${result.name}.`)
+      void window.jssandbox.revealPath(result.path).catch(() => undefined)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [activeTab, addRecentFile, cwd, showToast])
+
   const menuProps = {
     isMac: !!isMac,
     currentTheme: settings.theme,
@@ -1125,6 +1606,13 @@ export default function App() {
       openPackages: () => openSettings('packages'),
       openEnvironment: () => openSettings('environment'),
       openSnippets: () => setSnippetsOpen(true),
+      openPalette: () => setPaletteOpen(true),
+      openQuickOpen: () => setQuickOpenOpen(true),
+      openRuns: () => setRunsOpen(true),
+      exportCapsule: () => void openBugCapsuleExport(),
+      importCapsule: () => void handleImportCapsule(),
+      exportHtml: () => void handleExportHtml(),
+      toggleTimeline: () => setTimelineView((value) => !value),
 
       actualSize: () => updateSettings({ fontSize: DEFAULT_SETTINGS.fontSize }),
       increaseFontSize: () => nudgeFontSize(1),
@@ -1171,6 +1659,207 @@ export default function App() {
     }
   }
 
+  const modifier = isMac ? '⌘' : 'Ctrl'
+  const paletteCommands: PaletteCommand[] = [
+    {
+      id: 'run',
+      title: 'Run snippet',
+      group: 'Run',
+      shortcut: `${modifier}+Enter`,
+      run: () => void execute({ force: true })
+    },
+    {
+      id: 'stop',
+      title: 'Stop running snippet',
+      group: 'Run',
+      shortcut: `${modifier}+Shift+R`,
+      run: () => void cancel()
+    },
+    {
+      id: 'clear',
+      title: 'Clear output',
+      group: 'Run',
+      shortcut: `${modifier}+Shift+K`,
+      run: clear
+    },
+    {
+      id: 'new-tab',
+      title: 'New tab',
+      group: 'File',
+      shortcut: `${modifier}+T`,
+      run: () => addTab()
+    },
+    {
+      id: 'open-file',
+      title: 'Open file',
+      group: 'File',
+      shortcut: `${modifier}+O`,
+      run: () => void handleOpenFile()
+    },
+    {
+      id: 'save',
+      title: 'Save',
+      group: 'File',
+      shortcut: `${modifier}+S`,
+      run: () => void handleSaveFile(false)
+    },
+    {
+      id: 'save-as',
+      title: 'Save as',
+      group: 'File',
+      shortcut: `${modifier}+Shift+S`,
+      run: () => void handleSaveFile(true)
+    },
+    {
+      id: 'format',
+      title: 'Format code',
+      group: 'Edit',
+      shortcut: 'Alt+Shift+F',
+      run: () => void handleFormat()
+    },
+    {
+      id: 'quick-open',
+      title: 'Quick open tab, file or snippet',
+      group: 'Navigate',
+      shortcut: `${modifier}+P`,
+      run: () => setQuickOpenOpen(true)
+    },
+    {
+      id: 'runs',
+      title: 'Open run history and diff',
+      group: 'Run',
+      shortcut: `${modifier}+Shift+H`,
+      run: () => setRunsOpen(true)
+    },
+    {
+      id: 'timeline',
+      title: 'Toggle expression timeline',
+      group: 'View',
+      run: () => setTimelineView((value) => !value)
+    },
+    {
+      id: 'assistant',
+      title: 'Toggle AI assistant',
+      group: 'View',
+      run: () => setAssistantOpen((value) => !value)
+    },
+    {
+      id: 'snippets',
+      title: 'Open snippet library',
+      group: 'Tools',
+      shortcut: `${modifier}+B`,
+      run: () => setSnippetsOpen(true)
+    },
+    {
+      id: 'packages',
+      title: 'Open npm packages',
+      group: 'Tools',
+      shortcut: `${modifier}+I`,
+      run: () => openSettings('packages')
+    },
+    {
+      id: 'environment',
+      title: 'Open environment variables',
+      group: 'Tools',
+      run: () => openSettings('environment')
+    },
+    {
+      id: 'export-capsule',
+      title: 'Export bug capsule',
+      group: 'Share',
+      run: () => void openBugCapsuleExport()
+    },
+    {
+      id: 'import-capsule',
+      title: 'Import bug capsule',
+      group: 'Share',
+      run: () => void handleImportCapsule()
+    },
+    {
+      id: 'export-html',
+      title: 'Export standalone HTML',
+      group: 'Share',
+      run: () => void handleExportHtml()
+    },
+    ...(['general', 'editor', 'formatting', 'appearance', 'environment', 'packages', 'ai', 'advanced'] as SettingsSection[]).map(
+      (section) => ({
+        id: `settings-${section}`,
+        title: `Open settings: ${section}`,
+        group: 'Settings',
+        run: () => openSettings(section)
+      })
+    ),
+    ...snippets.map((snippet) => ({
+      id: `snippet-open-${snippet.id}`,
+      title: `Open snippet: ${snippet.name}`,
+      group: 'Snippets',
+      keywords: `${snippet.language} ${snippet.runtime} ${snippet.code.slice(0, 120)}`,
+      run: () => openSnippet(snippet)
+    })),
+    ...THEMES.map((theme) => ({
+      id: `theme-${theme.id}`,
+      title: `Theme: ${theme.label}`,
+      group: 'Appearance',
+      keywords: theme.description,
+      run: () =>
+        updateSettings({
+          theme: theme.id,
+          themeMode: isLightTheme(theme.id) ? 'light' : 'dark'
+        })
+    })),
+    {
+      id: 'fullscreen',
+      title: 'Toggle full screen',
+      group: 'View',
+      shortcut: 'F11',
+      run: () => void window.jssandbox.menuAction('toggleFullScreen')
+    },
+    {
+      id: 'about',
+      title: 'About JsSandbox',
+      group: 'Help',
+      run: () => openAbout('jssandbox')
+    }
+  ]
+
+  const quickOpenItems: QuickOpenItem[] = [
+    ...tabs.map<QuickOpenItem>((tab) => ({
+      id: `tab:${tab.id}`,
+      kind: 'tab',
+      title: tab.name,
+      detail: `${tab.runtime}${tab.filePath ? ` · ${tab.filePath}` : ''}`,
+      run: () => selectTab(tab.id)
+    })),
+    ...snippets.map<QuickOpenItem>((snippet) => ({
+      id: `snippet:${snippet.id}`,
+      kind: 'snippet',
+      title: snippet.name,
+      detail: `${snippet.language} · ${snippet.runtime}`,
+      run: () => openSnippet(snippet)
+    })),
+    ...recentFiles.map<QuickOpenItem>((path) => ({
+      id: `file:${path}`,
+      kind: 'file',
+      title: baseName(path),
+      detail: path,
+      run: () => void openRecentFile(path)
+    })),
+    {
+      id: 'action:open-file',
+      kind: 'action',
+      title: 'Open file…',
+      detail: 'Browse disk',
+      run: () => void handleOpenFile()
+    },
+    {
+      id: 'action:snippets',
+      kind: 'action',
+      title: 'Browse snippets…',
+      detail: 'Snippet library',
+      run: () => setSnippetsOpen(true)
+    }
+  ]
+
   const showTabStrip = tabs.length > 1 || settings.showTabBarSingle
 
   return (
@@ -1196,6 +1885,7 @@ export default function App() {
             isMac={!!isMac}
             onNewTab={() => addTab()}
             onSnippets={() => setSnippetsOpen(true)}
+            onRuns={() => setRunsOpen(true)}
             onPackages={() => openSettings('packages')}
             onSettings={() => openSettings('general')}
             onAbout={() => openAbout('jssandbox')}
@@ -1285,9 +1975,14 @@ export default function App() {
             <div className="output-body" ref={outputBodyRef}>
               <ConsolePane
                 entries={entries}
+                timeline={timeline}
                 isMac={isMac}
                 running={state === 'running'}
                 runtime={runtime}
+                timelineView={timelineView}
+                onToggleTimeline={() => setTimelineView((value) => !value)}
+                onJumpToLine={handleJumpToLine}
+                onRemoveEntries={removeEntries}
               />
 
               {runtime === 'browser' && (
@@ -1461,6 +2156,46 @@ export default function App() {
         onRemind={handleRemindLater}
         onSkip={handleSkipVersion}
         onUpdate={handleDownloadUpdate}
+      />
+
+      <RunsPanel
+        open={runsOpen}
+        runs={runs}
+        currentCode={activeTab.code}
+        onClose={() => setRunsOpen(false)}
+        onRestore={handleRestoreRun}
+        onTogglePin={togglePin}
+        onDelete={removeRun}
+        onClear={clearRuns}
+        onCopySummary={(text) => void handleCopySummary(text)}
+      />
+
+      <BugCapsuleDialog
+        open={capsuleOpen}
+        capsule={capsuleBase}
+        onClose={() => setCapsuleOpen(false)}
+        onExport={(notes) => void handleExportCapsule(notes)}
+      />
+
+      <CapsuleImportDialog
+        open={pendingCapsule !== null}
+        capsule={pendingCapsule?.capsule ?? null}
+        fileName={pendingCapsule?.name ?? ''}
+        onClose={() => setPendingCapsule(null)}
+        onOpenOnly={() => openCapsule(false)}
+        onReplay={() => openCapsule(true)}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={paletteCommands}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      <QuickOpen
+        open={quickOpenOpen}
+        items={quickOpenItems}
+        onClose={() => setQuickOpenOpen(false)}
       />
 
       {toast && (

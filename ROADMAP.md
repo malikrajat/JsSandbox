@@ -63,6 +63,8 @@ If you only build one wave, build this one. It creates the run-centric foundatio
 11. **TRU-01 Secret environment variables** — keep keys out of logs and exports.
 12. **UX-12 Crash recovery** — restore unsaved work after a crash or forced restart.
 
+**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release; the remaining 104 roadmap items are still open.
+
 Then move to the Proof wave: **SIG-05 Test & Benchmark Lab** and **SIG-06 Runtime Matrix**.
 
 ---
@@ -73,21 +75,24 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### Run lifecycle
 
-- [ ] **SIG-01 · Run Time Machine** — Never lose a run again. `P0` · `M` · `Unique 5/5`
+- [x] **SIG-01 · Run Time Machine** — Never lose a run again. `P0` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: every completed run is recorded with code, language, runtime, cwd, environment keys, duration, package-manifest hash, console entries and timeline (`useRunHistory`, `RunsPanel`); the last 50 unpinned runs plus all pinned runs persist in `localStorage` (`jssandbox:runs.v1`), with inspect, restore code/output, pin, delete and clear controls.
   - Every execution is a snapshot: code, language, runtime, working directory, environment keys, console events, results, errors, duration and a package-manifest hash.
   - **MVP:** persist the last 50 runs; a "Runs" sidebar with timestamp, runtime and status; select to view exact output; restore code; pin and delete; clear all.
   - **Why it wins:** scratchpads overwrite the previous output. History is the foundation for diff, replay, capsules and coverage.
   - **Technical fit:** renderer state plus a Tauri store; the engine already emits structured events.
   - **Done when:** selecting a run from 20 runs ago shows its exact output and restores its code, and pinned runs survive a restart.
 
-- [ ] **SIG-02 · Run Diff** — See exactly what changed between two runs. `P0` · `M` · `Unique 5/5`
+- [x] **SIG-02 · Run Diff** — See exactly what changed between two runs. `P0` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Run history → Run diff compares two runs or the current editor (`RunsPanel`, `lib/diff.ts`), showing side-by-side code and output diffs with highlighted added/removed lines, a timing delta and a copy summary.
   - Compare two runs, or the current editor against a saved run.
   - **MVP:** pick two runs; side-by-side code and output diff; highlight added/removed console lines, result changes and timing delta; copy a summary.
   - **Why it wins:** most tools only show the latest output. Diffing executions is a real debugging workflow.
   - **Technical fit:** Monaco diff editor or a text-diff library; normalize ANSI codes and timestamps.
   - **Done when:** changing one expression shows precisely which output line changed.
 
-- [ ] **SIG-03 · Bug Capsule** — Share a bug as a reproducible run, not a screenshot. `P0` · `M` · `Unique 5/5`
+- [x] **SIG-03 · Bug Capsule** — Share a bug as a reproducible run, not a screenshot. `P0` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Tools → Export Bug Capsule previews a `.jssandbox` JSON payload with app/runtime/platform versions, settings, workspace `package.json`/lockfile, redacted environment keys, code, recorded output/timeline and reproduction notes (`lib/capsule.ts`, `BugCapsuleDialog`); import parses it, shows a summary, and either opens the tab with its recorded output or replays the run (`CapsuleImportDialog`).
   - Contents: code, app/runtime versions, platform, relevant settings, `package.json`/lockfile, environment keys with redacted values, console/events, optional network and audit trace, and reproduction notes.
   - **MVP:** export a `.jssandbox` JSON/zip with a redaction preview; import opens a tab and optionally replays the run.
   - **Why it wins:** turns a bug report into an executable artifact. Works offline and needs no account.
@@ -96,7 +101,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### Publishing
 
-- [ ] **SIG-04 · Standalone HTML Export** — Turn a browser run or notebook into one runnable HTML file. `P0` · `M` · `Unique 5/5`
+- [x] **SIG-04 · Standalone HTML Export** — Turn a browser run or notebook into one runnable HTML file. `P0` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Tools → Export Standalone HTML compiles the current snippet through the browser bundle path and inlines it into a self-contained offline HTML file (`lib/exportHtml.ts`) with Preview, Code and Output toggles and console/result capture; after saving it reveals the file in the folder (`revealPath`).
   - **MVP:** bundle the current Browser snippet with esbuild, inline it into a self-contained HTML file, include a code/output toggle, and offer download or reveal-in-folder.
   - **Why it wins:** scratchpads are destinations; JsSandbox can produce publishable artifacts for docs, demos and bug reports.
   - **Technical fit:** reuse the existing browser bundle path and an HTML template.
@@ -157,9 +163,12 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### A. Execution and debugging
 
-- [ ] **DBG-01 · Expression timeline** — See each top-level expression's status, duration, output and error; click a row to jump to its line. `P0` · `M` · `Unique 4/5`
-- [ ] **DBG-02 · Logpoints + Magic Comments** — Click the gutter to log any expression, and support a comment form such as `//? value` without editing `console.log`. `P0` · `S` · `Unique 2/5` (parity, high value) *(Magic comments `//?` are implemented across Node.js, Browser and hybrid runs; gutter logpoint click and magic-comment UI beyond the line toggle remain open.)*
-- [ ] **DBG-03 · Console search and filters** — Filter by text, regex, level, runtime or run; pin entries; group repeated logs; clear one group. `P0` · `S` · `Unique 3/5`
+- [x] **DBG-01 · Expression timeline** — See each top-level expression's status, duration, output and error; click a row to jump to its line. `P0` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: compiler instrumentation emits `__JSSANDBOX_TIMELINE__` records (line, status, duration, output) for Node.js, Browser and hybrid runs; the Console Timeline tab (`ConsolePane`) lists rows and clicking one reveals/focuses the editor line.
+- [x] **DBG-02 · Logpoints + Magic Comments** — Click the gutter to log any expression, and support a comment form such as `//? value` without editing `console.log`. `P0` · `S` · `Unique 2/5` (parity, high value) · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `//? expression` and bare `//?` magic comments evaluate across Node.js, Browser and hybrid runs; the editor adds gutter logpoint glyphs and clicking a line's gutter toggles a `//?` comment without editing `console.log` statements (`EditorPane`, `compiler.ts`).
+- [x] **DBG-03 · Console search and filters** — Filter by text, regex, level, runtime or run; pin entries; group repeated logs; clear one group. `P0` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Console toolbar (`ConsolePane`) provides text/regex and level filters over the current run's output, entry pinning, repeated-log grouping, clear-group, copy, line jump and timeline/console switching; earlier runs are inspected in Run history/Run diff.
 - [ ] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5`
 - [ ] **DBG-05 · Async inspector** — Visualize pending promises, timers, intervals and event-loop phases; click a pending task to see its creation stack. `P1` · `L` · `Unique 5/5`
 - [ ] **DBG-06 · Network inspector** — Capture every `fetch`/XHR/WebSocket from a run with URL, status, headers, body, size and timing; replay a request. `P1` · `L` · `Unique 4/5`
@@ -238,7 +247,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### G. AI that is different
 
-- [ ] **AI-01 · Inline diff apply** — AI changes appear as a diff with accept/reject per hunk and undo. `P0` · `M` · `Unique 4/5`
+- [x] **AI-01 · Inline diff apply** — AI changes appear as a diff with accept/reject per hunk and undo. `P0` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: assistant code responses render an inline line diff with per-hunk **Accept hunk** / **Reject** controls, whole-response Replace/Append actions, opt-in auto-apply and **Undo last edit** (`AssistantPanel`, `lib/diff.ts`, `App.tsx`).
 - [ ] **AI-02 · Explain this run** — Use the trace, output and error, not only the code, to explain what happened. `P1` · `M` · `Unique 5/5`
 - [ ] **AI-03 · Fix from error + verify** — Propose a patch, rerun it and show whether the error is gone. `P1` · `M` · `Unique 4/5`
 - [ ] **AI-04 · Generate tests + run** — Produce edge-case tests from a selection or run and execute them immediately. `P1` · `M` · `Unique 4/5`
@@ -251,8 +261,10 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### H. Extensibility and automation
 
-- [ ] **EXT-01 · Command palette** — Fuzzy-search commands, settings, snippets and actions from one place. `P0` · `S` · `Unique 3/5`
-- [ ] **EXT-02 · Quick open** — `Ctrl+P` for tabs, files and snippets. `P0` · `S` · `Unique 3/5`
+- [x] **EXT-01 · Command palette** — Fuzzy-search commands, settings, snippets and actions from one place. `P0` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `Ctrl/Cmd+Shift+P` or `F1` opens `CommandPalette`, fuzzy-searching run/file/edit/navigation/view/tools/share commands, settings sections, themes, saved snippets and About (`lib/fuzzy.ts`, Tools menu, activity bar).
+- [x] **EXT-02 · Quick open** — `Ctrl+P` for tabs, files and snippets. `P0` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `Ctrl/Cmd+P` opens `QuickOpen` to fuzzy-jump to open tabs, saved snippets, recently opened files and open/browse actions; recent files persist in `localStorage` (`useRecentFiles`).
 - [ ] **EXT-03 · GitHub Action / CI recipe** — A documented way to run JsSandbox snippets and tests in CI. `P2` · `M` · `Unique 4/5`
 - [ ] **EXT-04 · User scripts/macros** — Save JavaScript macros that transform or run the current code. `P2` · `M` · `Unique 4/5`
 - [ ] **EXT-05 · URL scheme/deep links** — `jssandbox://run?...` to open code from a browser or another tool. `P2` · `M` · `Unique 4/5`
@@ -274,11 +286,13 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **UX-09 · Tray and global hotkey** — Open a quick scratchpad from anywhere. `P2` · `M` · `Unique 3/5`
 - [ ] **UX-10 · Breadcrumbs and symbol outline** — Navigate large files by function/class. `P2` · `M` · `Unique 3/5`
 - [ ] **UX-11 · Inline color picker/image preview** — For CSS colors and data URLs. `P3` · `M` · `Unique 2/5`
-- [ ] **UX-12 · Crash recovery** — Restore unsaved tabs, notebooks and outputs after a crash or forced restart. `P1` · `S` · `Unique 4/5`
+- [x] **UX-12 · Crash recovery** — Restore unsaved tabs, notebooks and outputs after a crash or forced restart. `P1` · `S` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: tabs persist through `useTabs`; a debounced crash snapshot (`jssandbox:crash-session.v1`) stores the active tab, code, console entries, timeline, status, duration and marker, and restores them on reload when the tab and code still match (`App.tsx`, `useRunner.restoreSnapshot`). Notebook mode does not exist yet.
 
 ### J. Trust and local-first
 
-- [ ] **TRU-01 · Secret environment variables** — Mark a value as secret; mask it in the UI, logs, capsules and exports. `P0` · `M` · `Unique 4/5`
+- [x] **TRU-01 · Secret environment variables** — Mark a value as secret; mask it in the UI, logs, capsules and exports. `P0` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: environment rows have a **Secret** toggle that masks the input; enabled secret values (3+ chars) are redacted at output/timeline capture, in run history and timelines, and in bug capsule code/output (`lib/redact.ts`); capsule environment values are always `[REDACTED]` and standalone HTML exports omit environment values. Values remain local plaintext in app storage and reach snippets at runtime (documented).
 - [ ] **TRU-02 · Audit log** — Timestamped record of runs, file writes, network calls and package installs. `P2` · `M` · `Unique 4/5`
 - [ ] **TRU-03 · Package safety check** — Audit, install scripts, vulnerabilities and licenses before install. `P2` · `M` · `Unique 4/5`
 - [ ] **TRU-04 · Encrypted workspace vault** — Encrypt snippets/notebooks at rest with the OS keychain. `P3` · `L` · `Unique 4/5`

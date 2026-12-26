@@ -706,12 +706,27 @@ export function SettingsDialog({
                           />
                           <input
                             className="text-input mono"
+                            type={entry.secret ? 'password' : 'text'}
                             value={entry.value}
                             onChange={(event) => onUpdateEnv(entry.id, { value: event.target.value })}
-                            placeholder="value"
+                            placeholder={entry.secret ? 'secret value' : 'value'}
                             spellCheck={false}
+                            autoComplete="off"
                           />
                         </div>
+                        <label
+                          className="env-secret-toggle"
+                          title="Mask this value in the UI and redact it from logs, run history and exports"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={entry.secret === true}
+                            onChange={(event) =>
+                              onUpdateEnv(entry.id, { secret: event.target.checked })
+                            }
+                          />
+                          <span>Secret</span>
+                        </label>
                         <button
                           type="button"
                           className="icon-button subtle"
@@ -734,7 +749,9 @@ export function SettingsDialog({
 
               <p className="settings-note">
                 Disabled or invalid keys are skipped. Reserved system and runner variables
-                cannot be overridden. Values are stored locally, not encrypted.
+                cannot be overridden. Values are stored locally and not encrypted. Values marked
+                Secret are masked in the UI and redacted from logs, run history and bug
+                capsules; standalone HTML exports omit environment values.
               </p>
             </div>
           )}

@@ -32,6 +32,7 @@ async function compileOk(source, language = 'javascript') {
 async function runCompiled(code) {
   const results = []
   const magic = []
+  const timeline = []
   const errors = []
   globalThis.__JSSANDBOX_RESULT__ = (line, value) => {
     results.push([line, value])
@@ -41,6 +42,9 @@ async function runCompiled(code) {
     magic.push([line, value])
     return value
   }
+  globalThis.__JSSANDBOX_TIMELINE__ = (line, durationMs, status, text) => {
+    timeline.push([line, durationMs, status, text])
+  }
   globalThis.__JSSANDBOX_REPORT_ERROR__ = (line, error) => {
     errors.push([line, error])
   }
@@ -49,9 +53,10 @@ async function runCompiled(code) {
   } finally {
     delete globalThis.__JSSANDBOX_RESULT__
     delete globalThis.__JSSANDBOX_MAGIC__
+    delete globalThis.__JSSANDBOX_TIMELINE__
     delete globalThis.__JSSANDBOX_REPORT_ERROR__
   }
-  return { results, magic, errors }
+  return { results, magic, timeline, errors }
 }
 
 // 1. The final single-variable initializer must keep its value.
@@ -167,6 +172,24 @@ async function runCompiled(code) {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+// 10. Top-level expressions emit timeline rows with status and error text.
+{
+  const code = await compileOk(['const a = 1', 'a + 1', 'missingName'].join('\n'))
+  const { timeline, errors } = await runCompiled(code)
+  assert.ok(
+    timeline.some(([line, , status]) => line === 2 && status === 'ok'),
+    'successful expression should have an ok timeline row'
+  )
+  assert.ok(
+    timeline.some(
+      ([line, , status, text]) =>
+        line === 3 && status === 'error' && /missingName/.test(String(text))
+    ),
+    'failing expression should have an error timeline row'
+  )
+  assert.equal(errors.length, 1)
 }
 
 await rm(outfile, { force: true })

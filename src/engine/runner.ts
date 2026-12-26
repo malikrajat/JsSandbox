@@ -9,6 +9,13 @@ type OutMessage =
   | { type: 'console'; level: LogLevel; text: string; timestamp: number; line?: number }
   | { type: 'clear' }
   | { type: 'result'; text: string; durationMs: number; line?: number }
+  | {
+      type: 'timeline'
+      line?: number
+      status: 'ok' | 'error'
+      durationMs: number
+      text: string
+    }
   | { type: 'dom'; html: string }
   | {
       type: 'error'
@@ -424,6 +431,23 @@ async function run(): Promise<void> {
       line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
     })
     return value
+  }
+  globalScope.__JSSANDBOX_TIMELINE__ = (
+    line: unknown,
+    durationMs: unknown,
+    status: unknown,
+    text: unknown
+  ) => {
+    send({
+      type: 'timeline',
+      line: typeof line === 'number' && Number.isFinite(line) ? line : undefined,
+      status: status === 'error' ? 'error' : 'ok',
+      durationMs:
+        typeof durationMs === 'number' && Number.isFinite(durationMs)
+          ? Math.max(0, Math.round(durationMs))
+          : 0,
+      text: typeof text === 'string' ? clip(text) : ''
+    })
   }
   globalScope.__JSSANDBOX_REPORT_ERROR__ = (line: unknown, error: unknown) => {
     const durationMs = performance.now() - started

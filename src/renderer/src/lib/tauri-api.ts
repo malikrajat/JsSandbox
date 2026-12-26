@@ -22,7 +22,8 @@ import type {
   UpdateDownloadProgress,
   UpdateDownloadRequest,
   UpdateDownloadResult,
-  UpdateNotification
+  UpdateNotification,
+  WorkspacePreview
 } from '../../../shared/types'
 
 function errorFrom(reason: unknown): Error {
@@ -121,6 +122,9 @@ const api: JsSandboxApi = {
   openFile: () => call<OpenFileResult | null>('file_open'),
   saveFile: (request: SaveFileRequest) =>
     call<SaveFileResult | null>('file_save', { request }),
+  readFilePath: (path: string) => call<OpenFileResult>('file_read_path', { path }),
+  workspacePreview: (cwd: string) => call<WorkspacePreview>('workspace_preview', { cwd }),
+  revealPath: (path: string) => call<void>('reveal_path', { path }),
   loadTypes: (request: TypeRequest) => call<TypeBundle>('types_load', { request })
 }
 

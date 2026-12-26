@@ -49,6 +49,14 @@ export type RunEvent =
       line?: number
     }
   | { kind: 'result'; runId: string; text: string; durationMs: number; line?: number }
+  | {
+      kind: 'timeline'
+      runId: string
+      line?: number
+      status: 'ok' | 'error'
+      durationMs: number
+      text?: string
+    }
   | { kind: 'clear'; runId: string }
   | { kind: 'dom'; runId: string; html: string }
   | {
@@ -202,6 +210,12 @@ export interface TypeRequest {
   code: string
 }
 
+export interface WorkspacePreview {
+  packageJson?: string
+  packageLock?: string
+  packageManager?: string
+}
+
 export interface JsSandboxApi {
   getAppInfo(): Promise<AppInfo>
   run(request: RunRequest): Promise<{ runId: string }>
@@ -231,5 +245,8 @@ export interface JsSandboxApi {
   menuAction(action: MenuAction): Promise<void>
   openFile(): Promise<OpenFileResult | null>
   saveFile(request: SaveFileRequest): Promise<SaveFileResult | null>
+  readFilePath(path: string): Promise<OpenFileResult>
+  workspacePreview(cwd: string): Promise<WorkspacePreview>
+  revealPath(path: string): Promise<void>
   loadTypes(request: TypeRequest): Promise<TypeBundle>
 }

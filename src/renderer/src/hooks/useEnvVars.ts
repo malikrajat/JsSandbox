@@ -12,7 +12,8 @@ function normalize(value: unknown): EnvVar | null {
     id: typeof raw.id === 'string' && raw.id ? raw.id : newId(),
     key: raw.key.slice(0, 200),
     value: typeof raw.value === 'string' ? raw.value.slice(0, 16_384) : '',
-    enabled: raw.enabled !== false
+    enabled: raw.enabled !== false,
+    secret: raw.secret === true
   }
 }
 

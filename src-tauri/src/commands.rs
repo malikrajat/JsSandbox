@@ -5,7 +5,7 @@ use crate::models::{
     CompileRequest, MenuAction, OpenFileResult, PackageInfo, PackageOperationRequest,
     PackageStarted, RunRequest, RunStarted, SaveFileRequest, SaveFileResult, TypeBundle,
     TypeRequest, UpdateCheckResult, UpdateDownloadRequest, UpdateDownloadResult,
-    UpdateNotification,
+    UpdateNotification, WorkspacePreview,
 };
 use crate::secrets;
 use crate::state::{platform_name, AppState};
@@ -181,6 +181,21 @@ pub async fn file_save(
     tauri::async_runtime::spawn_blocking(move || crate::files::save_text_file(&app, request))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn file_read_path(path: String) -> Result<OpenFileResult, String> {
+    crate::files::read_text_path(&path)
+}
+
+#[tauri::command]
+pub fn workspace_preview(cwd: String) -> WorkspacePreview {
+    crate::files::workspace_preview(&cwd)
+}
+
+#[tauri::command]
+pub fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
+    crate::files::reveal_path(&app, &path)
 }
 
 #[tauri::command]
