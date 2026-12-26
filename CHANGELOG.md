@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     redacted environment keys, code, recorded run/timeline and reproduction
     notes after reviewing the redaction preview; import opens the tab with its
     recorded output or replays the run.
+  - **Share preview and redaction (SHR-08)** — the Bug Capsule dialog shows the
+    exact redacted `.jssandbox` payload (with reproduction notes) for review
+    before saving; future share/export actions reuse this review step.
   - **Standalone HTML Export (SIG-04)** — bundle the browser snippet with
     esbuild into one self-contained offline HTML file with Preview, Code and
     Output views, then reveal the saved file.

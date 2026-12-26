@@ -63,7 +63,7 @@ If you only build one wave, build this one. It creates the run-centric foundatio
 11. **TRU-01 Secret environment variables** — keep keys out of logs and exports.
 12. **UX-12 Crash recovery** — restore unsaved work after a crash or forced restart.
 
-**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release; the remaining 104 roadmap items are still open.
+**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release, and the Bug Capsule redaction preview also satisfies `SHR-08`; 103 roadmap items remain open.
 
 Then move to the Proof wave: **SIG-05 Test & Benchmark Lab** and **SIG-06 Runtime Matrix**.
 
@@ -169,7 +169,7 @@ These are the features that would make JsSandbox recognisably its own. Each is w
   - Implementation: `//? expression` and bare `//?` magic comments evaluate across Node.js, Browser and hybrid runs; the editor adds gutter logpoint glyphs and clicking a line's gutter toggles a `//?` comment without editing `console.log` statements (`EditorPane`, `compiler.ts`).
 - [x] **DBG-03 · Console search and filters** — Filter by text, regex, level, runtime or run; pin entries; group repeated logs; clear one group. `P0` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: Console toolbar (`ConsolePane`) provides text/regex and level filters over the current run's output, entry pinning, repeated-log grouping, clear-group, copy, line jump and timeline/console switching; earlier runs are inspected in Run history/Run diff.
-- [ ] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5`
+- [ ] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5` *(partial: compiler emits targeted hints for missing React resolution and Node built-ins in Browser runtime; no general error explainer)*
 - [ ] **DBG-05 · Async inspector** — Visualize pending promises, timers, intervals and event-loop phases; click a pending task to see its creation stack. `P1` · `L` · `Unique 5/5`
 - [ ] **DBG-06 · Network inspector** — Capture every `fetch`/XHR/WebSocket from a run with URL, status, headers, body, size and timing; replay a request. `P1` · `L` · `Unique 4/5`
 - [ ] **DBG-07 · DOM inspector + element picker** — Hover/select an element in the preview, inspect computed styles, edit live and copy a selector. `P1` · `M` · `Unique 4/5`
@@ -199,7 +199,7 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **TST-03 · Property-based testing** — Integrate a fast-check-style runner with shrinking and a minimal counterexample. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-04 · API contract tests** — Validate JSON responses against a schema or TypeScript type and show the exact mismatch. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-05 · Test matrix** — Run the same tests in Node, Browser and Hybrid and compare pass/fail. `P2` · `L` · `Unique 5/5`
-- [ ] **TST-06 · Regression pins** — Pin input/output pairs for quick re-checks after a dependency or runtime change. `P1` · `S` · `Unique 4/5`
+- [ ] **TST-06 · Regression pins** — Pin input/output pairs for quick re-checks after a dependency or runtime change. `P1` · `S` · `Unique 4/5` *(partial: pinned runs persist code/output and Run diff can compare a fresh run against them; no one-click regression re-check/pin flow)*
 - [ ] **TST-07 · Coverage report** — Per-file/snippet coverage summary and a CI-friendly export. `P2` · `M` · `Unique 4/5`
 - [ ] **TST-08 · Mutation testing lite** — Flip operators and literals to see whether tests catch the change. `P3` · `XL` · `Unique 5/5`
 - [ ] **TST-09 · Benchmark baselines** — Save baselines and compare across runs, machines or dependency versions. `P1` · `M` · `Unique 4/5`
@@ -222,27 +222,28 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 - [ ] **PRJ-01 · Multi-file tabs on disk** — Dirty state, autosave, external change detection and save-as. `P1` · `L` · `Unique 3/5`
 - [ ] **PRJ-02 · Project templates** — React, Vue, Svelte, Node API, CLI, canvas and TypeScript library starters. `P1` · `M` · `Unique 4/5`
-- [ ] **PRJ-03 · `package.json` / `tsconfig` awareness** — Scripts, path aliases, module resolution and compiler options. `P1` · `L` · `Unique 4/5`
+- [ ] **PRJ-03 · `package.json` / `tsconfig` awareness** — Scripts, path aliases, module resolution and compiler options. `P1` · `L` · `Unique 4/5` *(partial: workspace preview reads `package.json` + lockfiles and the npm panel reads dependency metadata; no script runner, path aliases or tsconfig compiler options)*
 - [ ] **PRJ-04 · Bundle and dependency inspector** — Import graph, bundle sizes and tree-shaking impact for the current snippet. `P2` · `L` · `Unique 5/5`
 - [ ] **PRJ-05 · Package explorer** — Search npm, compare versions, see size, types and browser/Node compatibility before installing. `P1` · `M` · `Unique 4/5`
 - [ ] **PRJ-06 · npm audit and license report** — Vulnerabilities, install scripts, licenses and outdated packages in one view. `P2` · `M` · `Unique 4/5`
 - [ ] **PRJ-07 · Git panel** — Status, diff, stage and commit for the current project. `P2` · `L` · `Unique 3/5`
 - [ ] **PRJ-08 · Workspace profiles** — Separate work, personal and teaching sandboxes with quick switching. `P2` · `M` · `Unique 3/5`
 - [ ] **PRJ-09 · Portable mode** — App and data on a USB drive with no install traces. `P2` · `M` · `Unique 5/5`
-- [ ] **PRJ-10 · Recent workspaces and pins** — Reopen a workspace with its full state and pin favorites. `P1` · `S` · `Unique 2/5`
+- [ ] **PRJ-10 · Recent workspaces and pins** — Reopen a workspace with its full state and pin favorites. `P1` · `S` · `Unique 2/5` *(partial: single persisted `cwd` plus recent files in Quick Open; no workspace list/full-state restore or workspace pins)*
 - [ ] **PRJ-11 · Drag/drop files and folders** — Drop into the window to open or import. `P2` · `S` · `Unique 2/5`
 - [ ] **PRJ-12 · File watcher + run on change** — Re-run the entry point or tests when a file changes. `P1` · `M` · `Unique 3/5`
 
 ### F. Sharing, teaching and collaboration
 
-- [ ] **SHR-01 · Shareable `.jssandbox` snapshot** — Code/notebook, settings subset, redacted environment and optional output in one file. `P1` · `M` · `Unique 5/5`
+- [ ] **SHR-01 · Shareable `.jssandbox` snapshot** — Code/notebook, settings subset, redacted environment and optional output in one file. `P1` · `M` · `Unique 5/5` *(partial: Bug Capsule exports code, settings subset, redacted environment, recorded output/timeline and manifest info as `.jssandbox`; import opens code/replays but does not restore settings/environment, and no notebook/workspace snapshot exists yet)*
 - [ ] **SHR-02 · Gist/GitHub export** — Push a snippet, notebook or project to a gist or repository. `P2` · `M` · `Unique 3/5`
-- [ ] **SHR-03 · Embed snippet/iframe** — Generate a read-only, runnable embed for docs, blogs or a portfolio. `P2` · `L` · `Unique 4/5`
-- [ ] **SHR-04 · Copy run as Markdown** — Code, output, runtime and timing in one paste-ready block. `P1` · `S` · `Unique 3/5`
+- [ ] **SHR-03 · Embed snippet/iframe** — Generate a read-only, runnable embed for docs, blogs or a portfolio. `P2` · `L` · `Unique 4/5` *(partial: standalone HTML export produces a self-contained runnable file with preview/code/output; no embeddable snippet or iframe generator)*
+- [ ] **SHR-04 · Copy run as Markdown** — Code, output, runtime and timing in one paste-ready block. `P1` · `S` · `Unique 3/5` *(partial: individual console entry copy and Run diff summary copy; no full run-as-Markdown block)*
 - [ ] **SHR-05 · Screenshot/GIF capture** — Capture the preview or workspace, with optional annotations. `P2` · `M` · `Unique 3/5`
 - [ ] **SHR-06 · Local network live share** — Pair with another machine on the LAN without an account. `P3` · `XL` · `Unique 5/5`
 - [ ] **SHR-07 · Import from CodePen/JSFiddle/StackBlitz** — Paste a URL and import the code. `P3` · `M` · `Unique 3/5`
-- [ ] **SHR-08 · Share preview and redaction** — Inspect exactly what will be exported before sharing. `P1` · `S` · `Unique 4/5`
+- [x] **SHR-08 · Share preview and redaction** — Inspect exactly what will be exported before sharing. `P1` · `S` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: the Bug Capsule dialog renders the exact `.jssandbox` JSON payload after redaction with editable reproduction notes and explicit Save/Cancel before any file is written (`BugCapsuleDialog`, `App.tsx`, `lib/redact.ts`). Future share/export actions should reuse the same review step.
 - [ ] **SHR-09 · Teaching pack export** — Exercises, solutions and tests in one archive. `P2` · `M` · `Unique 4/5`
 
 ### G. AI that is different
@@ -255,7 +256,7 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **AI-05 · Local model manager** — Detect Ollama/LM Studio, show model sizes and an offline badge. `P2` · `M` · `Unique 3/5`
 - [ ] **AI-06 · Streaming responses + stop** — Stream tokens and allow cancellation. `P1` · `M` · `Unique 2/5` (parity, UX)
 - [ ] **AI-07 · Context picker** — Include files, snippets, errors and types; show a token estimate. `P1` · `M` · `Unique 4/5`
-- [ ] **AI-08 · Privacy guard** — Detect secrets, redact them before sending and preview the exact payload. `P1` · `M` · `Unique 4/5`
+- [ ] **AI-08 · Privacy guard** — Detect secrets, redact them before sending and preview the exact payload. `P1` · `M` · `Unique 4/5` *(partial: secret env detection/redaction exists for captured output, run history and bug capsules; AI requests still send included code/diagnostics unredacted with no payload preview)*
 - [ ] **AI-09 · Prompt library** — Reusable prompts for refactor, explain, regex, SQL and tests. `P2` · `S` · `Unique 3/5`
 - [ ] **AI-10 · Conversation history** — Persist per tab/notebook, search and fork a conversation. `P2` · `S` · `Unique 3/5`
 
@@ -279,8 +280,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **UX-02 · Split editor / tab groups** — Edit two snippets side-by-side. `P1` · `L` · `Unique 3/5`
 - [ ] **UX-03 · Detachable panels / multi-window** — Move console or preview to a second monitor. `P3` · `L` · `Unique 4/5`
 - [ ] **UX-04 · Custom layouts** — Save and restore panel arrangements per workspace. `P2` · `M` · `Unique 3/5`
-- [ ] **UX-05 · High contrast and reduced motion** — Accessible themes and respect OS preferences. `P1` · `S` · `Unique 3/5`
-- [ ] **UX-06 · Screen reader and keyboard audit** — Labels, focus order and shortcuts for every action. `P1` · `M` · `Unique 3/5`
+- [ ] **UX-05 · High contrast and reduced motion** — Accessible themes and respect OS preferences. `P1` · `S` · `Unique 3/5` *(partial: CSS honours `prefers-reduced-motion`; no high-contrast/accessible theme set or explicit setting)*
+- [ ] **UX-06 · Screen reader and keyboard audit** — Labels, focus order and shortcuts for every action. `P1` · `M` · `Unique 3/5` *(partial: labels on most controls, keyboard-navigable Command Palette and Quick Open; `Modal.tsx` has no focus trap and tabs are clickable `div`s without roving tabindex/arrow-key handling)*
 - [ ] **UX-07 · Localization** — i18n infrastructure with an initial set of languages. `P3` · `L` · `Unique 3/5`
 - [ ] **UX-08 · VS Code theme/font import** — Import a theme or font family without a rebuild. `P2` · `M` · `Unique 3/5`
 - [ ] **UX-09 · Tray and global hotkey** — Open a quick scratchpad from anywhere. `P2` · `M` · `Unique 3/5`
