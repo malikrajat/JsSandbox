@@ -4,8 +4,8 @@ Audit date: 2026-12-26
 Scope: `src/`, `src-tauri/src/`, `src-tauri/*.json`, `scripts/`, `docs/`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `package.json`, `.github/`.
 
 Notes:
-- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, and the open **Phase 4 security hardening items** were implemented on 2026-12-26 as well. Completed items are marked `[x]` with resolution notes below. Remaining open items are the testing/CI/release items in §5–§6 and the roadmap backlog in §7.
-- `npm run typecheck` (includes `check:versions`) passes; `npm run check:instrumentation` (9 cases) and `cargo test --lib` (10 tests) pass; `npm run build:debug` and Playwright runtime checks pass, including the Phase 4 CSP check (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working; Node runtime and IPC working).
+- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, the open **Phase 4 security hardening items** were implemented on 2026-12-26, and **Phase 5 (testing/CI/lint) and Phase 6 (working-tree hygiene)** were completed on 2026-12-26. Completed items are marked `[x]` with resolution notes below. Remaining open items are the roadmap backlog in §7.
+- `npm run typecheck`, `npm run lint` (typecheck + instrumentation checks + `cargo fmt --check` + `cargo clippy -- -D warnings`), `npm test` (5 JS compiler tests), `npm run test:rust` (`cargo test --lib`, 25 tests), and `npm run smoke` (debug build + smoke script) pass. The E2E runner was verified with `npm run check:list` and `npm run check -- versions compiler-instrumentation browser`, and the Phase 4 CSP runtime check still passes (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working; Node runtime and app commands working).
 - There are **no `TODO`, `FIXME`, `HACK` or `XXX` markers** in first-party source.
 - Open action checkboxes are left unchecked so this file can be used as the working checklist; `[x]` means resolved, and §8 uses checked boxes only for verified facts.
 
@@ -17,10 +17,11 @@ Notes:
 | --- | --- |
 | Roadmap backlog (`ROADMAP.md`) | **116 / 116 items unchecked** — no roadmap feature is marked shipped, even where partial code exists |
 | Type checking / version consistency | Passing (`npm run typecheck`) |
-| Unit tests (JS/TS or Rust) | Compiler instrumentation/regression (`npm run check:instrumentation`, 9 cases) + 10 Rust tests (`cargo test --lib`, incl. conditional exports, key names, update HTTPS/SHA-256 helpers); still no broad suite |
-| E2E checks | 38 `scripts/check-*.mjs` scripts exist, Windows/WebView2 only, not wired to npm scripts or CI |
-| CI workflows | Only `.github/workflows/gitlab-sync.yml` (mirroring); no build/typecheck/test workflow |
-| Uncommitted working tree | Original Sponsor changes plus P0/P1/P2/P4 files and `docs/sponsor.png`; see §6 |
+| Unit tests (JS/TS or Rust) | 5 JS compiler tests (`npm test` via Node test runner) + 25 Rust tests (`cargo test --lib`); compiler instrumentation regression (`npm run check:instrumentation`, 9 cases) still wired separately |
+| Lint / format gates | Passing (`npm run fmt:check`, `npm run clippy --all-targets -- -D warnings`, `npm run lint`) |
+| E2E checks | 40 `scripts/check-*.mjs` scripts exist, Windows/WebView2 only; wired through `scripts/run-checks.mjs` (`npm run check -- <name>`, `check:all`, `check:packaged`, `check:list`) |
+| CI workflows | `.github/workflows/ci.yml` runs Linux typecheck/tests/lint/clippy and a Windows debug build + smoke test; `.github/workflows/gitlab-sync.yml` still mirrors to GitLab |
+| Release hygiene | Working tree clean; P0–P4 baseline and Phase 5/6 changes committed separately (see §6) |
 
 ### Priority key
 - **P0** — broken behaviour, data/security risk, or user-visible half-implemented feature.
@@ -180,20 +181,17 @@ Notes:
 
 ## 5. Testing, CI & Maintainability Gaps
 
-- [ ] **No unit tests at all** — repository-wide
-  - P0 added `scripts/check-compiler-instrumentation.mjs` (`npm run check:instrumentation`, now 9 cases incl. React hint). P1 added 2 Rust tests; Phase 4 added 7 Rust tests (10 total: `provider_keys_use_distinct_names`, `parses_boolean_environment_flags`, `resolves_root_and_subpath_conditional_exports`, `resolves_condition_object_root_export`, `normalizes_sha256_values`, `formats_sha256_digest`, `requires_https_unless_explicitly_allowed`, `parses_checksum_files`, `prefers_companion_checksum_assets_then_manifests`, `selects_secure_platform_asset_with_digest`). There is still no general JS/TS test runner or `test`/`lint` script.
-  - High-risk pure functions that still need tests: `compileSnippet` (hints + lenient path), `compare_versions`, `normalize_repository`, `extract_specifiers`/`export_target`/`locate_package_types`, `validate_spec`, migration LevelDB parsing, `sanitize_env`.
+- [x] **No unit tests at all** — repository-wide
+  - **Fixed (2026-12-26):** added `npm test` (`scripts/run-tests.mjs` using the Node test runner; `tests/compiler.test.mjs` has 5 cases covering JavaScript/TypeScript compilation, resolvable JSX/React, the missing-React hint, the browser Node-builtin hint, and the lenient unbundled fallback for runtime-only const-assignment errors). Expanded the Rust suite from 10 to 25 tests: `updates` (`compare_versions`, `normalize_repository` plus existing checksum/URL tests), `types_service` (`extract_specifiers`, package/subpath parsing, `export_target`, `locate_package_types`, `resolve_types_entry`), `packages` (`validate_spec`), `runner` (`sanitize_env`), `migration` (LevelDB varint/log/decode/write-batch parsing and one-time Electron import), and `secrets`. Added `npm run test:rust` and `npm run test:all`.
 
-- [ ] **E2E check scripts are not wired into npm scripts or CI** — `package.json:18-43`, `scripts/check-*.mjs`, `.github/workflows/`
-  - 38 `check-*.mjs` scripts require a manually built debug/release exe and each launches the app itself. README mentions them but gives no command list/index. Only `smoke` is wired.
-  - Add named scripts or a runner (`npm run check <name>` / `npm run check:all`) and a GitHub Actions workflow for `typecheck`, `cargo test`/`clippy`, and smoke (at least on Windows).
+- [x] **E2E check scripts are not wired into npm scripts or CI** — `package.json:18-43`, `scripts/check-*.mjs`, `.github/workflows/`
+  - **Fixed (2026-12-26):** added `scripts/run-checks.mjs` with `npm run check -- <names...>`, `npm run check:all` (non-packaged suite), `npm run check:packaged` (release build), and `npm run check:list`; the runner resolves bare or `check-*` names, preflights the required executable, runs checks sequentially and summarizes failures. README Development documents the commands and check index. Added `.github/workflows/ci.yml`: a Linux job runs `npm run typecheck`, `npm test`, `npm run test:rust`, `npm run check:instrumentation`, `npm run fmt:check` and `npm run clippy`; a Windows job runs `npm run smoke` (debug build + smoke). The Windows-only E2E suite remains a manual runner and is not yet part of CI.
 
 - [x] **E2E checks are Windows-only** — `scripts/tauri-harness.mjs`, `scripts/check-packaged-*.mjs` etc.
   - **Documented (2026-12-26):** README now states clearly that the `scripts/check-*.mjs` suite covers Windows/WebView2 only and Linux/macOS remain unverified by automated checks. Cross-platform E2E implementation is still future work.
 
-- [ ] **No Rust lint/format gate** — `src-tauri/`
-  - No `cargo fmt --check`/`cargo clippy` script; there are `#[allow(dead_code)]`, unused fields (`generation`) and dead enum variants.
-  - Note: P2 removed the unused `generation` field and dead `menu_action` variants; lint/format gates remain to add.
+- [x] **No Rust lint/format gate** — `src-tauri/`
+  - **Fixed (2026-12-26):** added `npm run fmt`, `npm run fmt:check`, `npm run clippy` (`cargo clippy --all-targets -- -D warnings`) and `npm run lint` (typecheck + instrumentation + fmt check + clippy). Formatted the Rust tree with `cargo fmt`, fixed the one new `manual_contains` clippy warning in `updates.rs`, and removed the final `#[allow(dead_code)]` by dropping the unused `UpdateDownloadRequest.version` field from Rust, shared types and the renderer call. Both format and clippy gates pass.
 
 - [x] **Legacy/no-op items to clean up**
   - **Fixed (2026-12-26):** removed `format.ts` no-op newline replace; removed stale `eslint-disable-next-line` in `TabStrip.tsx`; removed unused `language` dependency/prop from `usePackageTypes`; `loadedFiles` cleanup on cwd/error was added in P1.
@@ -205,14 +203,9 @@ Notes:
 
 ## 6. Release / Working-Tree Hygiene
 
-- [ ] **Commit or split the uncommitted working-tree changes**
-  - Original Sponsor/docs changes: `README.md`, `src/renderer/src/App.tsx`, `AboutDialog.tsx`, `MainMenu.tsx`, `Toolbar.tsx`, `icons.tsx`, `lib/project.ts`, `styles.css`, untracked `.github/FUNDING.yml`.
-  - P0 additions/modifications: `src/engine/compiler.ts`, `src/engine/runner.ts`, `src/renderer/public/webview.html`, `src/shared/types.ts`, `src-tauri/src/{ai.rs,commands.rs,models.rs,runner.rs,secrets.rs}`, `AssistantPanel.tsx`, `src/renderer/src/hooks/useRunner.ts`, `package.json`, `scripts/check-compiler-instrumentation.mjs`, `README.md`, `CHANGELOG.md`, `ROADMAP.md`, `AUDIT_CHECKLIST.md`.
-  - P1 additions/modifications: `src-tauri/src/{lib.rs,packages.rs,types_service.rs}`, `SettingsDialog.tsx`, `SnippetLibrary.tsx`, `StatusBar.tsx`, `usePackageTypes.ts`, `styles.css`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
-  - P2 additions/modifications: `src/renderer/src/components/{AiSettingsPanel.tsx,AssistantPanel.tsx,EditorPane.tsx,ActivityBar.tsx,TabStrip.tsx,Toolbar.tsx,AboutDialog.tsx,SettingsDialog.tsx}`, `src/renderer/src/hooks/usePackageTypes.ts`, `src/renderer/src/lib/format.ts`, `src/renderer/src/App.tsx`, `src-tauri/src/{runner.rs,commands.rs,models.rs,updates.rs}`, `src/shared/types.ts`, `scripts/check-compiler-instrumentation.mjs`, `docs/sponsor.png`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
-  - P4 additions/modifications: `src-tauri/src/{updates.rs,models.rs,secrets.rs,state.rs,lib.rs}`, `src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, `src/shared/types.ts`, `src/renderer/index.html`, `src/renderer/src/{App.tsx,components/UpdatePrompt.tsx,components/SettingsDialog.tsx,components/AiSettingsPanel.tsx}`, `scripts/prepare-node.mjs`, `scripts/check-{github-updates,update-manual,update-and-about,packaged-update-about}.mjs`, `docs/update-feed.example.json`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
-  - Suggested split: (1) P0+P1+P2 fixes + regression checks + docs + sponsor screenshot; (2) Phase 4 security hardening + tests + docs; (3) Sponsor UI + FUNDING + README Sponsor section; (4) unrelated README third-party/library/website table updates.
-  - Run `npm run typecheck`, `npm run check:instrumentation`, `cargo test --lib`, `npm run build:debug`, and relevant checks/smoke before committing.
+- [x] **Commit or split the uncommitted working-tree changes**
+  - **Fixed (2026-12-26):** the accumulated Sponsor + P0–P4 changes (including `.github/FUNDING.yml`, `docs/sponsor.png`, `scripts/check-compiler-instrumentation.mjs`, README/CHANGELOG and `AUDIT_CHECKLIST.md`) were committed as `8f03354` (`Apply audit P0-P4 fixes, sponsor UI, and documentation`). The Phase 5 tests/lint/CI changes and this checklist update are committed separately in the Phase 5/6 follow-up commit. Working tree is clean; no build artifacts are staged.
+  - Validation before committing: `npm run lint` (typecheck, instrumentation checks, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`), `npm run test:all` (5 JS tests + 25 Rust tests), `npm run check -- versions compiler-instrumentation browser`, and `npm run build:debug` (Phase 4 verification) all pass.
 
 - [x] **Add a CHANGELOG entry for the Sponsor feature and README updates** — `CHANGELOG.md:8-10`
   - **Fixed (2026-12-26):** `[Unreleased]` now includes Sponsor UI/FUNDING/README entries plus P0–P2 fixes and changes.
@@ -396,6 +389,7 @@ Notes:
 - [x] P2 runtime smoke in the rebuilt debug app confirmed `console.table` renders a table, `//?` magic comments log values, final variable initializers retain their value in async callbacks, and the Sponsor screenshot renders.
 - [x] Phase 4 checks: `cargo test --lib` passes 10 tests (update URL/checksum parsing, asset selection, conditional exports, provider keys, env flags); `scripts/prepare-node.mjs` passes `node --check` and rejects a deliberately corrupted archive against nodejs.org `SHASUMS256.txt`; `scripts/check-*.mjs` HTTP mock update feeds set the explicit insecure-update override and include checksums/digests.
 - [x] Phase 4 CSP runtime check in the rebuilt debug app: main-window external `fetch('https://example.com/')` is blocked by the `connect-src` CSP, while the browser preview runs `new Function('return 40 + 2')()`, fetches a local HTTP server, renders DOM, and the Node runtime plus Tauri app commands still work.
+- [x] Phase 5 local checks: `npm run lint` passes (typecheck + 9 instrumentation cases + `cargo fmt --check` + `cargo clippy --all-targets -- -D warnings`); `npm test` passes 5 JS compiler tests; `npm run test:rust` passes 25 Rust tests; `npm run check:list` lists 40 checks and `npm run check -- versions compiler-instrumentation browser` passes through the new runner; `npm run smoke` passes (debug build + smoke script). The GitHub Actions workflow mirrors these local checks plus `npm run smoke` on Windows; it has been validated by file review and local equivalent commands, not yet by a remote Actions run.
 
 ---
 
@@ -407,5 +401,7 @@ Notes:
    - Verified with `npm run typecheck`, `npm run check:instrumentation` (9 cases), `cargo test --lib` (3 tests), `npm run build:debug`, and a Playwright runtime smoke (magic comment + table + final-initializer value + sponsor screenshot).
 4. **Security hardening (Phase 4) — completed 2026-12-26**: HTTPS-only update feeds/downloads + SHA-256 verification, opt-in fail-closed secrets (`JSSANDBOX_REQUIRE_SECURE_SECRETS=1`), Node.js download checksum verification via `SHASUMS256.txt`, and Tauri CSP enforcement with a scoped browser-preview exception.
    - Verified with `npm run typecheck`, `npm run check:instrumentation` (9 cases), `cargo test --lib` (10 tests), `npm run build:debug`, and the runtime CSP check above.
-5. **Tests/CI (open)**: broader unit tests, npm scripts for E2E checks, Windows CI workflow, Rust lint/format gate, then Linux/macOS verification.
-6. **Roadmap (open)**: 116 roadmap items remain unchecked; start with the documented P0 wave (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`) one area at a time.
+5. **Tests, lint & CI (Phase 5) — completed 2026-12-26**: added JS compiler tests (`npm test`), expanded Rust tests to 25, added `lint`/`fmt:check`/`clippy` gates, wired the 40 `check-*.mjs` scripts through `scripts/run-checks.mjs` (`check`, `check:all`, `check:packaged`, `check:list`), and added `.github/workflows/ci.yml` (Linux checks + Windows smoke).
+   - Verified with `npm run lint`, `npm run test:all`, `npm run check:list`, `npm run check -- versions compiler-instrumentation browser`, `npm run build:debug`, and `npm run smoke`.
+6. **Release hygiene (Phase 6) — completed 2026-12-26**: committed the P0–P4 working tree as `8f03354`, committed Phase 5/6 changes separately, and left no uncommitted source changes or generated artifacts.
+7. **Roadmap (open)**: 116 roadmap items remain unchecked; start with the documented P0 wave (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`) one area at a time.

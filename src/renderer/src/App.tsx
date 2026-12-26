@@ -592,7 +592,6 @@ export default function App() {
     setUpdateProgress({ received: 0, total: 0, percent: 0 })
     try {
       const result = await window.jssandbox.downloadUpdate({
-        version: info.latestVersion,
         url: info.url,
         sha256: info.sha256 ?? undefined
       })

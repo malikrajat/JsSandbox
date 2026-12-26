@@ -900,3 +900,49 @@ fn finish(app: &AppHandle, runner: &RunnerState, run_id: &str, started: Instant)
 fn elapsed(started: Instant) -> u64 {
     started.elapsed().as_millis() as u64
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{sanitize_env, BLOCKED_ENV};
+    use std::collections::HashMap;
+
+    #[test]
+    fn sanitizes_environment_variables() {
+        assert!(sanitize_env(None).is_empty());
+
+        let mut env = HashMap::new();
+        env.insert("VALID_KEY".to_string(), "value".to_string());
+        env.insert("1INVALID".to_string(), "x".to_string());
+        env.insert("BAD-KEY".to_string(), "x".to_string());
+        env.insert("NODE_OPTIONS".to_string(), "--eval=1".to_string());
+        env.insert("JSSANDBOX_TOKEN".to_string(), "secret".to_string());
+        env.insert("LONG_VALUE".to_string(), "x".repeat(16_385));
+        env.insert("EDGE_VALUE".to_string(), "y".repeat(16_384));
+
+        let result = sanitize_env(Some(&env));
+        let map = result.into_iter().collect::<HashMap<_, _>>();
+        assert_eq!(map.get("VALID_KEY").map(String::as_str), Some("value"));
+        assert_eq!(
+            map.get("EDGE_VALUE").map(|value| value.chars().count()),
+            Some(16_384)
+        );
+        assert!(!map.contains_key("1INVALID"));
+        assert!(!map.contains_key("BAD-KEY"));
+        assert!(!map.contains_key("LONG_VALUE"));
+        for blocked in BLOCKED_ENV {
+            assert!(!map.contains_key(*blocked));
+        }
+    }
+
+    #[test]
+    fn caps_sanitized_environment_count() {
+        let env = (0..150)
+            .map(|index| (format!("VAR_{index}"), "ok".to_string()))
+            .collect::<HashMap<_, _>>();
+        let result = sanitize_env(Some(&env));
+        assert_eq!(result.len(), 100);
+        assert!(result
+            .iter()
+            .all(|(key, value)| key.starts_with("VAR_") && value == "ok"));
+    }
+}

@@ -204,13 +204,7 @@ async fn execute(
             }
         }
         Err(error) => {
-            state.finish(
-                &app,
-                &job_id,
-                false,
-                state.list(&request.cwd),
-                Some(error),
-            );
+            state.finish(&app, &job_id, false, state.list(&request.cwd), Some(error));
         }
     }
 }
@@ -620,4 +614,78 @@ fn packages_from(package: &Option<Value>) -> Vec<PackageInfo> {
     }
     packages.sort_by(|left, right| left.name.cmp(&right.name));
     packages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_spec;
+    use crate::models::{PackageAction, PackageOperationRequest};
+
+    fn request(action: PackageAction, spec: &str) -> PackageOperationRequest {
+        PackageOperationRequest {
+            job_id: String::new(),
+            cwd: String::new(),
+            action,
+            spec: spec.to_string(),
+            allow_scripts: None,
+            npm_path: None,
+            npmrc: None,
+        }
+    }
+
+    #[test]
+    fn validates_install_package_specs() {
+        for spec in [
+            "zod",
+            "@scope/name",
+            "zod@3",
+            "zod@^3.2.0",
+            "@scope/name@~1.2.3-beta.1",
+            "zod@latest",
+        ] {
+            assert_eq!(
+                validate_spec(&request(PackageAction::Install, spec)).as_deref(),
+                Ok(spec)
+            );
+        }
+        assert_eq!(
+            validate_spec(&request(PackageAction::Install, "  zod  ")).as_deref(),
+            Ok("zod")
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_package_specs() {
+        assert_eq!(
+            validate_spec(&request(PackageAction::Install, "   ")),
+            Err("Enter a package name.".to_string())
+        );
+        assert_eq!(
+            validate_spec(&request(PackageAction::Install, "zod package")),
+            Err("Invalid package name.".to_string())
+        );
+        assert_eq!(
+            validate_spec(&request(PackageAction::Install, "-zod")),
+            Err("Invalid package name.".to_string())
+        );
+        assert!(validate_spec(&request(PackageAction::Install, "zod;rm -rf")).is_err());
+        assert!(validate_spec(&request(PackageAction::Install, "zod@")).is_err());
+        assert!(validate_spec(&request(PackageAction::Install, "@scope")).is_err());
+        assert_eq!(
+            validate_spec(&request(PackageAction::Install, &"a".repeat(215))),
+            Err("That package name is too long.".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_versioned_uninstall_specs() {
+        assert_eq!(
+            validate_spec(&request(PackageAction::Uninstall, "zod@3")),
+            Err("Uninstall accepts a package name without a version.".to_string())
+        );
+        assert_eq!(
+            validate_spec(&request(PackageAction::Uninstall, "@scope/name")).as_deref(),
+            Ok("@scope/name")
+        );
+    }
 }

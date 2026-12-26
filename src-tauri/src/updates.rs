@@ -433,12 +433,12 @@ fn checksum_sources(assets: &[Value], asset_name: &str) -> Vec<ChecksumSource> {
             continue;
         };
         let lower = name.to_ascii_lowercase();
-        if companion_names.iter().any(|candidate| lower == *candidate) {
+        if companion_names.contains(&lower) {
             companions.push(ChecksumSource {
                 url,
                 companion: true,
             });
-        } else if manifest_names.iter().any(|candidate| lower == *candidate) {
+        } else if manifest_names.contains(&lower.as_str()) {
             manifests.push(ChecksumSource {
                 url,
                 companion: false,
@@ -1161,14 +1161,52 @@ pub fn show_update_notification(
 #[cfg(test)]
 mod tests {
     use super::{
-        checksum_from_text, checksum_sources, digest_hex, is_secure_update_url_with,
-        normalize_sha256, select_asset,
+        checksum_from_text, checksum_sources, compare_versions, digest_hex,
+        is_secure_update_url_with, normalize_repository, normalize_sha256, select_asset,
     };
     use serde_json::json;
     use sha2::{Digest, Sha256};
 
     const HASH_A: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     const HASH_B: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    #[test]
+    fn normalizes_repository_inputs() {
+        assert_eq!(
+            normalize_repository("  malikrajat/JSandbox  ").as_deref(),
+            Some("malikrajat/JSandbox")
+        );
+        assert_eq!(
+            normalize_repository("https://github.com/malikrajat/JSandbox.git").as_deref(),
+            Some("malikrajat/JSandbox")
+        );
+        assert_eq!(
+            normalize_repository("https://api.github.com/repos/malikrajat/JSandbox/releases")
+                .as_deref(),
+            Some("malikrajat/JSandbox")
+        );
+        assert_eq!(normalize_repository(""), None);
+        assert_eq!(normalize_repository("malikrajat"), None);
+        assert_eq!(
+            normalize_repository("https://gitlab.com/malikrajat/JSandbox"),
+            None
+        );
+    }
+
+    #[test]
+    fn compares_semantic_versions() {
+        assert_eq!(compare_versions("3.0.0", "3.0.0"), 0);
+        assert_eq!(compare_versions("v3.0", "3.0.0"), 0);
+        assert!(compare_versions("3.0.1", "3.0.0") > 0);
+        assert!(compare_versions("3.0.0", "3.0.1") < 0);
+        assert!(compare_versions("v3.1.0", "3.0.9") > 0);
+        assert!(compare_versions("10.0.0", "9.9.9") > 0);
+        assert!(compare_versions("3.0.0-alpha.1", "3.0.0") < 0);
+        assert!(compare_versions("3.0.0", "3.0.0-alpha.1") > 0);
+        assert!(compare_versions("3.0.0-beta.10", "3.0.0-beta.2") > 0);
+        assert!(compare_versions("3.0.0-alpha.2", "3.0.0-alpha.10") < 0);
+        assert!(compare_versions("3.0.0-alpha", "3.0.0-beta") < 0);
+    }
 
     #[test]
     fn normalizes_sha256_values() {

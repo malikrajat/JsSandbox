@@ -320,9 +320,6 @@ pub struct UpdateCheckResult {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateDownloadRequest {
-    #[serde(default)]
-    #[allow(dead_code)]
-    pub version: Option<String>,
     pub url: String,
     #[serde(default)]
     pub sha256: Option<String>,

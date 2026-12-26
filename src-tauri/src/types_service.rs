@@ -641,8 +641,171 @@ pub fn load(request: &TypeRequest, fallback_roots: &[PathBuf]) -> TypeBundle {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_types_entry;
+    use super::{
+        export_target, extract_specifiers, locate_package_types, package_name_from_specifier,
+        resolve_types_entry, subpath_from_specifier, types_package_name,
+    };
+    use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn extracts_unique_import_and_require_specifiers() {
+        let code = r#"
+            import React from 'react'
+            import { z } from 'zod'
+            import './styles.css'
+            export * from './local'
+            const lazy = import('lazy-pkg')
+            const cjs = require("left-pad")
+            const duplicate = require('zod')
+        "#;
+        assert_eq!(
+            extract_specifiers(code),
+            vec![
+                "react",
+                "zod",
+                "./styles.css",
+                "./local",
+                "lazy-pkg",
+                "left-pad",
+            ]
+        );
+        assert!(extract_specifiers("const plain = 1 + 2").is_empty());
+    }
+
+    #[test]
+    fn parses_package_names_and_subpaths() {
+        assert_eq!(package_name_from_specifier("zod"), Some("zod".to_string()));
+        assert_eq!(
+            package_name_from_specifier("zod/v3"),
+            Some("zod".to_string())
+        );
+        assert_eq!(
+            package_name_from_specifier("@scope/pkg/sub/path"),
+            Some("@scope/pkg".to_string())
+        );
+        assert_eq!(package_name_from_specifier("@scope"), None);
+        assert_eq!(package_name_from_specifier("./local"), None);
+        assert_eq!(package_name_from_specifier("node:fs"), None);
+        assert_eq!(subpath_from_specifier("zod/v3"), "v3");
+        assert_eq!(subpath_from_specifier("@scope/pkg/sub"), "sub");
+        assert_eq!(subpath_from_specifier("zod"), "");
+        assert_eq!(types_package_name("zod"), "@types/zod");
+        assert_eq!(types_package_name("@scope/pkg"), "@types/scope__pkg");
+    }
+
+    #[test]
+    fn resolves_export_target_conditions_and_subpaths() {
+        let package = json!({
+            "exports": {
+                ".": { "import": "./dist/index.mjs", "types": "./dist/index.d.ts" },
+                "./feature": { "default": "./dist/feature.js" },
+                "./array": [{ "node": "./node.js" }, "./fallback.js"],
+                "./missing": null
+            }
+        });
+        assert_eq!(
+            export_target(&package, "").as_deref(),
+            Some("./dist/index.d.ts")
+        );
+        assert_eq!(
+            export_target(&package, "feature").as_deref(),
+            Some("./dist/feature.js")
+        );
+        assert_eq!(
+            export_target(&package, "array").as_deref(),
+            Some("./node.js")
+        );
+        assert_eq!(export_target(&package, "missing"), None);
+        assert_eq!(export_target(&package, "absent"), None);
+
+        let root_conditions = json!({
+            "exports": { "types": "./types.d.ts", "default": "./index.js" }
+        });
+        assert_eq!(
+            export_target(&root_conditions, "").as_deref(),
+            Some("./types.d.ts")
+        );
+
+        let simple = json!({ "exports": "./index.js" });
+        assert_eq!(export_target(&simple, "").as_deref(), Some("./index.js"));
+        assert_eq!(export_target(&simple, "sub"), None);
+        assert_eq!(export_target(&json!({}), ""), None);
+    }
+
+    #[test]
+    fn locates_direct_packages_and_types_fallbacks() {
+        let temp = tempfile::tempdir().unwrap();
+        let modules = temp.path().join("node_modules");
+
+        fs::create_dir_all(modules.join("demo/dist")).unwrap();
+        fs::write(
+            modules.join("demo/package.json"),
+            r#"{"name":"demo","version":"1.2.3","types":"./dist/index.d.ts"}"#,
+        )
+        .unwrap();
+        fs::write(
+            modules.join("demo/dist/index.d.ts"),
+            "export declare const value: number;\n",
+        )
+        .unwrap();
+
+        fs::create_dir_all(modules.join("mapped/dist")).unwrap();
+        fs::write(
+            modules.join("mapped/package.json"),
+            r#"{"name":"mapped","version":"2.0.0","exports":{"./extra":{"types":"./dist/extra.d.ts"}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            modules.join("mapped/dist/extra.d.ts"),
+            "export declare const extra: string;\n",
+        )
+        .unwrap();
+
+        fs::create_dir_all(modules.join("@types/plain")).unwrap();
+        fs::write(
+            modules.join("@types/plain/package.json"),
+            r#"{"name":"@types/plain","version":"3.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(
+            modules.join("@types/plain/index.d.ts"),
+            "export declare const plain: boolean;\n",
+        )
+        .unwrap();
+
+        fs::create_dir_all(modules.join("@types/scope__pkg")).unwrap();
+        fs::write(
+            modules.join("@types/scope__pkg/package.json"),
+            r#"{"name":"@types/scope__pkg","version":"4.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(
+            modules.join("@types/scope__pkg/index.d.ts"),
+            "export declare const scoped: string;\n",
+        )
+        .unwrap();
+
+        let roots = vec![modules.clone()];
+        let demo = locate_package_types("demo", &roots, "").expect("direct package");
+        assert_eq!(demo.import_name, "demo");
+        assert_eq!(demo.version, "1.2.3");
+        assert_eq!(demo.dir, modules.join("demo"));
+
+        let mapped =
+            locate_package_types("mapped", &roots, "extra").expect("subpath export package");
+        assert_eq!(mapped.version, "2.0.0");
+        assert_eq!(mapped.dir, modules.join("mapped"));
+
+        let plain = locate_package_types("plain", &roots, "").expect("@types fallback");
+        assert_eq!(plain.version, "3.0.0");
+        assert_eq!(plain.dir, modules.join("@types").join("plain"));
+
+        let scoped = locate_package_types("@scope/pkg", &roots, "").expect("scoped @types");
+        assert_eq!(scoped.dir, modules.join("@types").join("scope__pkg"));
+
+        assert!(locate_package_types("missing", &roots, "").is_none());
+    }
 
     #[test]
     fn resolves_root_and_subpath_conditional_exports() {
@@ -660,8 +823,16 @@ mod tests {
             }"#,
         )
         .unwrap();
-        fs::write(root.join("dist/index.d.ts"), "export declare const root: number;\n").unwrap();
-        fs::write(root.join("dist/sub.d.ts"), "export declare const sub: number;\n").unwrap();
+        fs::write(
+            root.join("dist/index.d.ts"),
+            "export declare const root: number;\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("dist/sub.d.ts"),
+            "export declare const sub: number;\n",
+        )
+        .unwrap();
 
         let root_entry = resolve_types_entry(root, "").expect("root export should resolve");
         assert!(root_entry.ends_with("dist/index.d.ts"));
@@ -683,7 +854,11 @@ mod tests {
             }"#,
         )
         .unwrap();
-        fs::write(root.join("types/index.d.ts"), "export declare const root: number;\n").unwrap();
+        fs::write(
+            root.join("types/index.d.ts"),
+            "export declare const root: number;\n",
+        )
+        .unwrap();
 
         let entry = resolve_types_entry(root, "").expect("root conditions should resolve");
         assert!(entry.ends_with("types/index.d.ts"));

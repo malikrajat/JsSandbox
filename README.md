@@ -441,7 +441,16 @@ Useful commands:
 
 ```bash
 npm run typecheck
+npm test                 # JavaScript/TypeScript unit tests (Node test runner)
+npm run test:rust        # Rust unit tests
 npm run check:versions
+npm run check:instrumentation
+npm run lint             # typecheck + instrumentation + cargo fmt --check + clippy
+npm run fmt              # format Rust sources
+npm run check:list       # list E2E check scripts
+npm run check -- browser # run one or more named E2E checks
+npm run check:all        # run all non-packaged checks
+npm run check:packaged   # run release/packaged checks (requires npm run build)
 npm run smoke
 npm run build:debug
 npm run dist
@@ -452,8 +461,16 @@ browser preview, AI, themes, and the packaged app. On Windows they drive the
 real Tauri window through the WebView2 debugging protocol; Linux and macOS are
 not covered by these checks. They expect a built debug/release executable and
 the generated engine/Node resources, so run `npm run bootstrap` and
-`npm run build:debug` (or `npm run build`) first. Only `smoke` is wired into
-`package.json`; individual checks are run directly with `node scripts/check-*.mjs`.
+`npm run build:debug` (or `npm run build`) first. Use `npm run check:list` to
+see the available names, `npm run check -- <name...>` to run selected checks,
+`npm run check:all` for the non-packaged suite, and `npm run check:packaged`
+for the `check-packaged-*` scripts against the release build. `smoke` remains
+a separate command.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, JavaScript and Rust
+unit tests, compiler instrumentation checks, `cargo fmt --check` and
+`cargo clippy -- -D warnings` on Linux, plus a Windows debug build and smoke
+test. The E2E check runner is not yet part of CI.
 
 ## Migrating from 2.x
 

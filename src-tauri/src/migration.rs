@@ -251,3 +251,160 @@ fn decode_value(bytes: &[u8]) -> Option<String> {
     }
     String::from_utf8(bytes.to_vec()).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        apply_batch, decode_key, decode_value, read_log, read_varint, take_electron_local_storage,
+    };
+    use std::collections::BTreeMap;
+    use std::fs;
+
+    const KEY_PREFIX: &[u8] = b"https://app.test\x00\x01";
+
+    fn varint(mut value: usize) -> Vec<u8> {
+        let mut output = Vec::new();
+        loop {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            output.push(byte);
+            if value == 0 {
+                return output;
+            }
+        }
+    }
+
+    fn physical_record(kind: u8, payload: &[u8]) -> Vec<u8> {
+        let mut record = vec![0, 0, 0, 0];
+        record.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+        record.push(kind);
+        record.extend_from_slice(payload);
+        record
+    }
+
+    fn prefixed_key(name: &str) -> Vec<u8> {
+        let mut key = KEY_PREFIX.to_vec();
+        key.extend_from_slice(name.as_bytes());
+        key
+    }
+
+    fn put(name: &str, value: &[u8]) -> Vec<u8> {
+        let key = prefixed_key(name);
+        let mut record = vec![1];
+        record.extend_from_slice(&varint(key.len()));
+        record.extend_from_slice(&key);
+        record.extend_from_slice(&varint(value.len()));
+        record.extend_from_slice(value);
+        record
+    }
+
+    fn delete(name: &str) -> Vec<u8> {
+        let key = prefixed_key(name);
+        let mut record = vec![0];
+        record.extend_from_slice(&varint(key.len()));
+        record.extend_from_slice(&key);
+        record
+    }
+
+    fn batch(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut payload = vec![0u8; 12];
+        for record in records {
+            payload.extend_from_slice(record);
+        }
+        payload
+    }
+
+    fn text_value(value: &str) -> Vec<u8> {
+        let mut bytes = vec![1];
+        bytes.extend_from_slice(value.as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn decodes_keys_and_localstorage_values() {
+        assert_eq!(
+            decode_key(&prefixed_key("jssandbox:settings.v1")).as_deref(),
+            Some("jssandbox:settings.v1")
+        );
+        assert_eq!(decode_key(b"https://app.test\x00\x01other:key"), None);
+        assert_eq!(decode_value(&[1, b'h', b'i']).as_deref(), Some("hi"));
+        let mut utf16 = vec![0];
+        for unit in "hi".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_value(&utf16).as_deref(), Some("hi"));
+        assert_eq!(decode_value(&[0, 1]), None);
+        assert_eq!(decode_value(b"raw").as_deref(), Some("raw"));
+    }
+
+    #[test]
+    fn reads_varints_and_log_records() {
+        let mut offset = 0;
+        assert_eq!(read_varint(&[0xac, 0x02], &mut offset), Some(300));
+        assert_eq!(offset, 2);
+        let mut offset = 0;
+        assert_eq!(read_varint(&[0x80], &mut offset), None);
+        let mut offset = 0;
+        assert_eq!(read_varint(&[], &mut offset), None);
+
+        let full = physical_record(1, b"first");
+        assert_eq!(read_log(&full), vec![b"first".to_vec()]);
+
+        let mut fragmented = physical_record(2, b"foo");
+        fragmented.extend_from_slice(&physical_record(3, b"bar"));
+        fragmented.extend_from_slice(&physical_record(4, b"baz"));
+        assert_eq!(read_log(&fragmented), vec![b"foobarbaz".to_vec()]);
+
+        let mut truncated = physical_record(1, b"hello");
+        truncated[4..6].copy_from_slice(&50u16.to_le_bytes());
+        assert!(read_log(&truncated).is_empty());
+    }
+
+    #[test]
+    fn decodes_chromium_write_batches() {
+        let mut values = BTreeMap::new();
+        let payload = batch(&[
+            put("jssandbox:settings.v1", &text_value("{}")),
+            put("jssandbox:tab.v2", &text_value("tab")),
+            put("other:key", &text_value("ignore")),
+        ]);
+        apply_batch(&payload, &mut values);
+        assert_eq!(
+            values.get("jssandbox:settings.v1").map(String::as_str),
+            Some("{}")
+        );
+        assert_eq!(
+            values.get("jssandbox:tab.v2").map(String::as_str),
+            Some("tab")
+        );
+        assert!(!values.contains_key("other:key"));
+
+        apply_batch(&batch(&[delete("jssandbox:tab.v2")]), &mut values);
+        assert!(!values.contains_key("jssandbox:tab.v2"));
+        assert_eq!(values.len(), 1);
+    }
+
+    #[test]
+    fn imports_jssandbox_keys_from_electron_log_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("Local Storage").join("leveldb");
+        fs::create_dir_all(&directory).unwrap();
+        let payload = batch(&[
+            put("jssandbox:settings.v1", &text_value("{}")),
+            put("other:key", &text_value("ignored")),
+        ]);
+        fs::write(directory.join("000001.log"), physical_record(1, &payload)).unwrap();
+
+        let values = take_electron_local_storage(temp.path());
+        assert_eq!(values.len(), 1);
+        assert_eq!(
+            values.get("jssandbox:settings.v1").map(String::as_str),
+            Some("{}")
+        );
+        assert!(temp.path().join(".electron-migration-v1").is_file());
+        assert!(take_electron_local_storage(temp.path()).is_empty());
+    }
+}

@@ -150,7 +150,6 @@ export interface UpdateNotification {
 }
 
 export interface UpdateDownloadRequest {
-  version?: string
   url: string
   sha256?: string
 }

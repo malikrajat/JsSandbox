@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- JavaScript/TypeScript unit test suite (`npm test` via the Node test runner,
+  covering compiler success/hints/lenient fallback), expanded Rust unit tests
+  (version/repository helpers, type-specifier and package-resolution helpers,
+  package spec validation, environment sanitization, and LevelDB migration
+  parsing), an E2E check runner (`npm run check -- <name>`, `check:all`,
+  `check:packaged`, `check:list`), Rust `fmt`/`clippy` gates, and a GitHub
+  Actions CI workflow for Linux checks and Windows build/smoke.
 - Sponsor buttons in the title bar, Help menu and About dialog, plus
   `.github/FUNDING.yml` and README Sponsor section.
 - `//? expression` magic comments now log the expression value at that line in
