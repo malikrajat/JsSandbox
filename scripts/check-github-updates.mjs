@@ -9,7 +9,8 @@ const release = {
   assets: [
     {
       name: 'JsSandbox-3.0.1-Setup.exe',
-      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-3.0.1-Setup.exe'
+      browser_download_url: 'http://127.0.0.1/jssandbox/JsSandbox-3.0.1-Setup.exe',
+      digest: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
     }
   ]
 }
@@ -26,7 +27,11 @@ const api = createServer((request, response) => {
 await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve))
 const { port } = api.address()
 
-const env = { ...process.env, JSSANDBOX_GITHUB_API_URL: `http://127.0.0.1:${port}` }
+const env = {
+  ...process.env,
+  JSSANDBOX_ALLOW_INSECURE_UPDATES: '1',
+  JSSANDBOX_GITHUB_API_URL: `http://127.0.0.1:${port}`
+}
 delete env.JSSANDBOX_UPDATE_FEED
 env.JSSANDBOX_UPDATE_REPO = 'malikrajat/JSandbox'
 

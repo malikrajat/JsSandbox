@@ -63,7 +63,6 @@ function clearAll(): void {
 interface UsePackageTypesOptions {
   cwd: string
   code: string
-  language: string
   refreshKey?: number
 }
 
@@ -79,22 +78,24 @@ const EMPTY: PackageTypeState = {
 export function usePackageTypes({
   cwd,
   code,
-  language,
   refreshKey = 0
 }: UsePackageTypesOptions): PackageTypeState {
   const [state, setState] = useState<PackageTypeState>(EMPTY)
   const sequenceRef = useRef(0)
+  const lastCwdRef = useRef<string | null>(null)
 
   useEffect(() => {
     const sequence = ++sequenceRef.current
 
+    if (lastCwdRef.current !== cwd) {
+      lastCwdRef.current = cwd
+      clearAll()
+      setState(EMPTY)
+    }
+
     if (!cwd || !code.trim()) {
       clearAll()
-      setState((previous) =>
-        previous.packages.length || previous.missing.length || previous.fileCount
-          ? EMPTY
-          : previous
-      )
+      setState(EMPTY)
       return
     }
 
@@ -116,6 +117,7 @@ export function usePackageTypes({
           })
         } catch (reason) {
           if (sequence !== sequenceRef.current) return
+          clearAll()
           setState({
             packages: [],
             missing: [],
@@ -129,7 +131,7 @@ export function usePackageTypes({
     }, 500)
 
     return () => window.clearTimeout(timer)
-  }, [cwd, code, language, refreshKey])
+  }, [cwd, code, refreshKey])
 
   return state
 }

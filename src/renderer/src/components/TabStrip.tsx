@@ -7,6 +7,7 @@ import { CloseIcon, PlusIcon } from './icons'
 interface TabStripProps {
   tabs: Tab[]
   activeId: string
+  isMac: boolean
   languageLabel: string
   runtime: Runtime
   renameSignal: number
@@ -19,6 +20,7 @@ interface TabStripProps {
 export function TabStrip({
   tabs,
   activeId,
+  isMac,
   languageLabel,
   runtime,
   renameSignal,
@@ -46,7 +48,6 @@ export function TabStrip({
       setDraft(tab.name)
     }
     // Only react to explicit rename requests from the menu.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renameSignal])
 
   const beginRename = (tab: Tab) => {
@@ -123,7 +124,12 @@ export function TabStrip({
             </div>
           )
         })}
-        <button type="button" className="tab-add" onClick={onAdd} title="New snippet (Ctrl+T)">
+        <button
+          type="button"
+          className="tab-add"
+          onClick={onAdd}
+          title={isMac ? 'New snippet (⌘T)' : 'New snippet (Ctrl+T)'}
+        >
           <PlusIcon />
         </button>
       </div>

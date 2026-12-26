@@ -19,7 +19,7 @@ import { AboutDialog, type AboutTab } from './components/AboutDialog'
 import { ActivityBar } from './components/ActivityBar'
 import { AssistantPanel } from './components/AssistantPanel'
 import { ConsolePane } from './components/ConsolePane'
-import { EditorPane } from './components/EditorPane'
+import { EditorPane, IGNORED_INLINE_CODES, markerCode } from './components/EditorPane'
 import { SettingsDialog, type SettingsSection } from './components/SettingsDialog'
 import { SnippetLibrary } from './components/SnippetLibrary'
 import { StatusBar } from './components/StatusBar'
@@ -38,6 +38,7 @@ import {
   PROJECT_DOCS_URL,
   PROJECT_ISSUES_URL,
   PROJECT_RELEASES_URL,
+  PROJECT_SPONSOR_URL,
   PROJECT_TWITTER_URL
 } from './lib/project'
 import { clamp, readString, writeString } from './lib/storage'
@@ -166,6 +167,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [assistantOpen, setAssistantOpen] = useState(false)
+  const [aiUndo, setAiUndo] = useState<{ tabId: string; code: string; name: string } | null>(
+    null
+  )
   const [renameSignal, setRenameSignal] = useState(0)
   const [hasAiKey, setHasAiKey] = useState(false)
   const [packagesVersion, setPackagesVersion] = useState(0)
@@ -198,13 +202,13 @@ export default function App() {
     hybridHtml,
     run,
     cancel,
-    clear
+    clear,
+    reportError
   } = useRunner()
 
   const packageTypes = usePackageTypes({
     cwd,
     code: activeTab.code,
-    language: activeTab.language,
     refreshKey: packagesVersion
   })
 
@@ -325,7 +329,7 @@ export default function App() {
       if (handled.has(line)) return []
       handled.add(line)
       const content = model.getLineContent(line)
-      const marker = content.match(/\s*\/\/\?[ \t]*$/)
+      const marker = content.match(/(^|\s)\/\/\?.*$/)
       if (marker) {
         const startColumn = content.length - marker[0].length + 1
         return [
@@ -589,7 +593,8 @@ export default function App() {
     try {
       const result = await window.jssandbox.downloadUpdate({
         version: info.latestVersion,
-        url: info.url
+        url: info.url,
+        sha256: info.sha256 ?? undefined
       })
       if (result.openedExternally) {
         setUpdateOpen(false)
@@ -677,6 +682,9 @@ export default function App() {
         )
       } catch (error) {
         console.error('Could not run snippet', error)
+        const message = error instanceof Error ? error.message : String(error)
+        reportError('Run failed', message)
+        showToast(message, 'error')
       }
     },
     [
@@ -686,9 +694,11 @@ export default function App() {
       cwd,
       envRecord,
       makeRunKey,
+      reportError,
       run,
       runKey,
       settings,
+      showToast,
       updateActive
     ]
   )
@@ -1009,14 +1019,12 @@ export default function App() {
             entry.severity === monaco.MarkerSeverity.Error ||
             entry.severity === monaco.MarkerSeverity.Warning
         )
+        .filter((entry) => entry.owner !== 'jssandbox')
+        .filter((entry) => !IGNORED_INLINE_CODES.has(markerCode(entry)))
         .slice(0, 30)
 
       for (const entry of markers) {
-        let code = ''
-        if (typeof entry.code === 'string') code = entry.code
-        else if (entry.code && typeof entry.code === 'object' && 'value' in entry.code) {
-          code = String(entry.code.value)
-        }
+        const code = markerCode(entry)
         const severity =
           entry.severity === monaco.MarkerSeverity.Error ? 'error' : 'warning'
         lines.push(
@@ -1056,6 +1064,7 @@ export default function App() {
         : target.code.trim()
           ? `${target.code.replace(/\s+$/, '')}\n\n${code}\n`
           : `${code}\n`
+    setAiUndo({ tabId: target.id, code: target.code, name: target.name })
     updateTab(target.id, { code: next })
     showToast(
       mode === 'replace'
@@ -1063,6 +1072,19 @@ export default function App() {
         : `AI code appended to ${target.name}.`
     )
   }
+
+  const handleUndoAiEdit = useCallback(() => {
+    if (!aiUndo) return
+    const exists = tabs.some((entry) => entry.id === aiUndo.tabId)
+    if (!exists) {
+      setAiUndo(null)
+      showToast('That tab is no longer open.', 'error')
+      return
+    }
+    updateTab(aiUndo.tabId, { code: aiUndo.code })
+    setAiUndo(null)
+    showToast(`Restored ${aiUndo.name} to its previous code.`)
+  }, [aiUndo, showToast, tabs, updateTab])
 
   const menuProps = {
     isMac: !!isMac,
@@ -1143,6 +1165,7 @@ export default function App() {
       documentation: () => void openLink(PROJECT_DOCS_URL),
       reportIssue: () => void openLink(PROJECT_ISSUES_URL),
       openTwitter: () => void openLink(PROJECT_TWITTER_URL),
+      sponsor: () => void openLink(PROJECT_SPONSOR_URL),
       copyDebugLog: () => void copyDebugLog(),
       checkForUpdates: () => void checkForUpdates({ manual: true }),
       about: () => openAbout('jssandbox')
@@ -1171,6 +1194,7 @@ export default function App() {
       <div className="workspace-shell">
         {settings.showActivityBar && (
           <ActivityBar
+            isMac={!!isMac}
             onNewTab={() => addTab()}
             onSnippets={() => setSnippetsOpen(true)}
             onPackages={() => openSettings('packages')}
@@ -1188,6 +1212,7 @@ export default function App() {
               <TabStrip
                 tabs={tabs}
                 activeId={activeId}
+                isMac={!!isMac}
                 languageLabel={LANGUAGE_LABELS[language]}
                 runtime={runtime}
                 renameSignal={renameSignal}
@@ -1368,6 +1393,8 @@ export default function App() {
           typePackages={packageTypes.packages}
           typeMissing={packageTypes.missing}
           typeTruncated={packageTypes.truncated}
+          typeLoading={packageTypes.loading}
+          typeError={packageTypes.error}
           onRuntimeChange={handleRuntimeChange}
           onLanguageChange={handleLanguageChange}
           onPickDirectory={() => void handlePickDirectory()}
@@ -1392,6 +1419,7 @@ export default function App() {
         envVars={envVars}
         aiConfig={aiConfig}
         hasAiKey={hasAiKey}
+        effectiveTheme={effectiveTheme}
         cwd={cwd}
         missingTypes={packageTypes.missing}
         onClose={() => setSettingsOpen(false)}
@@ -1410,9 +1438,11 @@ export default function App() {
         tab={activeTab}
         config={aiConfig}
         hasKey={aiReady}
+        canUndo={!!aiUndo}
         onClose={() => setAssistantOpen(false)}
         onOpenSettings={() => openSettings('ai')}
         onInsert={handleInsertAiCode}
+        onUndo={handleUndoAiEdit}
         getDiagnostics={readEditorDiagnostics}
       />
 

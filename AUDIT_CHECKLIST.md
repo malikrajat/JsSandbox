@@ -1,0 +1,411 @@
+# JsSandbox — Pending Work, Gaps & Consistency Audit
+
+Audit date: 2026-12-26
+Scope: `src/`, `src-tauri/src/`, `src-tauri/*.json`, `scripts/`, `docs/`, `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `package.json`, `.github/`.
+
+Notes:
+- Original audit was read-only; **P0, P1 and P2 phases were implemented on 2026-12-26**, and the open **Phase 4 security hardening items** were implemented on 2026-12-26 as well. Completed items are marked `[x]` with resolution notes below. Remaining open items are the testing/CI/release items in §5–§6 and the roadmap backlog in §7.
+- `npm run typecheck` (includes `check:versions`) passes; `npm run check:instrumentation` (9 cases) and `cargo test --lib` (10 tests) pass; `npm run build:debug` and Playwright runtime checks pass, including the Phase 4 CSP check (main-window external fetch blocked; browser-preview `eval`, local `fetch` and DOM working; Node runtime and IPC working).
+- There are **no `TODO`, `FIXME`, `HACK` or `XXX` markers** in first-party source.
+- Open action checkboxes are left unchecked so this file can be used as the working checklist; `[x]` means resolved, and §8 uses checked boxes only for verified facts.
+
+---
+
+## 1. Snapshot
+
+| Area | Status |
+| --- | --- |
+| Roadmap backlog (`ROADMAP.md`) | **116 / 116 items unchecked** — no roadmap feature is marked shipped, even where partial code exists |
+| Type checking / version consistency | Passing (`npm run typecheck`) |
+| Unit tests (JS/TS or Rust) | Compiler instrumentation/regression (`npm run check:instrumentation`, 9 cases) + 10 Rust tests (`cargo test --lib`, incl. conditional exports, key names, update HTTPS/SHA-256 helpers); still no broad suite |
+| E2E checks | 38 `scripts/check-*.mjs` scripts exist, Windows/WebView2 only, not wired to npm scripts or CI |
+| CI workflows | Only `.github/workflows/gitlab-sync.yml` (mirroring); no build/typecheck/test workflow |
+| Uncommitted working tree | Original Sponsor changes plus P0/P1/P2/P4 files and `docs/sponsor.png`; see §6 |
+
+### Priority key
+- **P0** — broken behaviour, data/security risk, or user-visible half-implemented feature.
+- **P1** — functional gap, silent failure, or clear documentation/code mismatch.
+- **P2** — polish, cleanup, consistency, release hygiene.
+
+---
+
+## 2. Bugs & Half-Implemented Behaviour
+
+### P0
+
+- [x] **Final variable initializer is corrupted by REPL instrumentation** — `src/engine/compiler.ts:133-149`, `src/engine/runner.ts:329-337`, `src/renderer/public/webview.html:377-384`
+  - **Fixed (2026-12-26):** `__JSSANDBOX_RESULT__` now returns `value` in both the Node runner (`src/engine/runner.ts`) and web view (`webview.html`), and the final initializer test is covered by `npm run check:instrumentation` (`scripts/check-compiler-instrumentation.mjs`).
+
+- [x] **Magic comments (`//?`) are UI-only; nothing evaluates them** — `src/renderer/src/App.tsx:316-352`, `src/renderer/src/components/MainMenu.tsx:274-279`
+  - **Fixed (2026-12-26):** `src/engine/compiler.ts` now parses `//? expression` comments (as well as bare `//?` for expression statements / single-variable declarations), injects line-numbered magic log calls, supports standalone comment lines and single-statement control bodies, and preserves line numbers. `runner.ts`/`webview.html` expose `__JSSANDBOX_MAGIC__`, console events carry an optional `line` through Rust/renderer, and the editor toggle removes comments with expressions too. README, CHANGELOG and ROADMAP (DBG-02 partial) were updated. Covered by `npm run check:instrumentation` (7 magic-comment cases). Gutter logpoint click is still open under DBG-02.
+
+- [x] **Clearing an Anthropic API key also deletes the OpenAI key** — `src-tauri/src/commands.rs:83-93,117-131`, `src-tauri/src/secrets.rs:239-252`, `src-tauri/src/ai.rs:29-35`
+  - **Fixed (2026-12-26):** removed the legacy `apiKey` fallback/deletion from `ai_has_key`, `ai_clear_key` and `resolve_api_key`; each provider now only uses its own key name. Added Rust unit test `secrets::tests::provider_keys_use_distinct_names` (`cargo test --lib` passes).
+  - Note: legacy 2.x Anthropic keys stored as generic `apiKey` can no longer be distinguished from OpenAI keys; those users may need to re-enter the Anthropic key once.
+
+- [x] **AI auto-apply replaces code with no diff, review or undo** — `src/renderer/src/components/AssistantPanel.tsx:145-210,413-420`, `ROADMAP.md:338`
+  - **Fixed (2026-12-26):** auto-apply now defaults to off (new `.v2` storage key; opt-in only), responses are applied only on explicit Replace code/Append by default, and every AI replace/append snapshots the previous code with an **Undo last edit** button in the assistant (`AssistantPanel` + `App.tsx`). README and CHANGELOG document the behaviour. Full inline diff/per-hunk apply remains open under `AI-01`.
+
+### P1
+
+- [x] **Hybrid preview is not cleared by Clear / Cancel** — `src/renderer/src/hooks/useRunner.ts:373-388`
+  - **Fixed (2026-12-26):** `clear()` and `cancel()` now call `setHybridHtml('')`; `cancel()` awaits the backend cancel then clears the snapshot.
+
+- [x] **Browser preview keeps the previous DOM when the next compile fails** — `src/renderer/src/hooks/useRunner.ts:282-318,320-328`
+  - **Fixed (2026-12-26):** both the compile-throw catch and the `!compiled.ok` branch now call `reloadPreview()` so the iframe reloads blank instead of showing the prior DOM.
+
+- [x] **Silent `run_start` rejection: oversized snippets / runner-start failures show nothing** — `src/renderer/src/App.tsx:644-695` (catch at `679-681`), `src-tauri/src/runner.rs:73-75`, `src-tauri/src/commands.rs:27-33`
+  - **Fixed (2026-12-26):** added `reportError(title, text)` to `useRunner` (appends an error console entry and sets error state); `execute()` catch now calls it and shows an error toast for invoke/`run_start` failures.
+
+- [x] **Type-declaration load errors are invisible and stale declarations remain** — `src/renderer/src/hooks/usePackageTypes.ts:101-131`, `src/renderer/src/components/StatusBar.tsx:46-56,83-93`
+  - **Fixed (2026-12-26):** `clearAll()` disposes loaded Monaco extra libs on error and cwd change; the StatusBar Types chip now shows loading (`Types …`) and error (`Types error`, `.has-error`) states with the error message in its tooltip. Added `typeLoading`/`typeError` props from `App.tsx`.
+
+- [x] **Subpath conditional `exports` types are not resolved** — `src-tauri/src/types_service.rs:258-279,281-317`
+  - **Fixed (2026-12-26):** split `resolve_export_conditions()` (condition priority `types`, `import`, `require`, `node`, `browser`, `default`) from `export_target(package, subpath)` supporting root exports, `.` entries, condition-only root objects and exact `./subpath` keys. Added 2 Rust tests covering root + subpath conditional exports and condition-object roots.
+
+- [x] **Hybrid runtime is mislabeled as Node.js in snippets** — `src/renderer/src/components/SnippetLibrary.tsx:114-116,152-154`
+  - **Fixed (2026-12-26):** metadata now uses `RUNTIME_LABELS[activeTab.runtime]`; snippet cards show Browser and hybrid (`language-hybrid`) badges; snippet search matches runtime names; added `.language-hybrid` CSS.
+
+- [x] **Cancelled/failed npm operations wipe the package list in the UI** — `src-tauri/src/packages.rs:176-209`, `src/renderer/src/components/PackagesPanel.tsx:82-93`
+  - **Fixed (2026-12-26):** cancelled and error finishes now call `state.list(&request.cwd)` instead of returning `Vec::new()`, so the Done event carries the current installed package list.
+
+- [x] **Migration marker is written even when the import is skipped** — `src-tauri/src/lib.rs:119-140`, `src-tauri/src/migration.rs:13-25`
+  - **Fixed (2026-12-26):** existing 3.x data is explicitly treated as settled permanently; the initialization script now always writes the `jssandbox:migrated-electron-v1` localStorage marker on first migration pass even when skipping because 3.x settings exist. README and CHANGELOG now document both markers (`.electron-migration-v1` + localStorage) and the settled-data behavior.
+
+- [x] **Settings text contradicts actual behaviour: “Remind me later”** — `src/renderer/src/components/SettingsDialog.tsx:810-815` vs `src/renderer/src/App.tsx:544-552` / `README.md:272`
+  - **Fixed (2026-12-26):** Settings → Advanced note now says “suppress the prompt for 24 hours”, matching the code and README.
+
+- [x] **Theme palette UI disagrees with active theme in System mode** — `src/renderer/src/components/SettingsDialog.tsx:506-563`, `src/renderer/src/App.tsx:218-227`
+  - **Fixed (2026-12-26):** `SettingsDialog` now receives `effectiveTheme` from `App` and highlights/checks the effective palette card (e.g. Daylight in light System mode) instead of the stored dark palette.
+
+### P2
+
+- [x] **`Show Undefined` shows every undefined expression result, not just the final value** — `src/renderer/src/components/SettingsDialog.tsx:748-752`, `src/engine/runner.ts:329-337`, `src/renderer/public/webview.html:377-384`
+  - **Fixed (2026-12-26):** setting description now reads “Show top-level expression results even when their value is undefined.”
+
+- [x] **`console.table` is not a table** — `src/engine/runner.ts:149-150`, `src/renderer/public/webview.html:215-217`
+  - **Fixed (2026-12-26):** implemented aligned Unicode table formatting in both the Node runner and browser webview, supporting arrays, objects, `Map` rows, primitive arrays and an optional property-column list. Verified at runtime in a debug build (table rendered with `(index)`/columns).
+
+- [x] **Stale Electron terminology and cleanup in renderer/AI error paths** — `src/renderer/src/components/AiSettingsPanel.tsx:73,111,177,205`, `src/renderer/src/components/AssistantPanel.tsx:213,284`
+  - **Fixed (2026-12-26):** removed the dead `Error invoking remote method` regexes and updated copy to “Rust backend (Tauri)”; AI settings and assistant guide explicitly note requests go to the configured provider.
+
+- [x] **AI Settings stale model list after removing a key** — `src/renderer/src/components/AiSettingsPanel.tsx:53-94,139-152,260-272`
+  - **Fixed (2026-12-26):** when `providerReady` becomes false or provider/base URL changes, the model list/error/loading state is cleared and the fetch effect exits early.
+
+- [x] **Linux update asset selection ignores `.rpm`** — `src-tauri/src/updates.rs:216-223` vs `README.md:168`, `src-tauri/tauri.linux.conf.json`
+  - **Fixed (2026-12-26):** added `(?i)\.rpm$` to the Linux asset patterns.
+
+- [x] **`format.ts` no-op newline replace** — `src/renderer/src/lib/format.ts:44`
+  - **Fixed (2026-12-26):** removed the no-op `.replace(/\n$/, '\n')` and return Prettier's result directly.
+
+- [x] **Unused/legacy Rust surface** — `src-tauri/src/runner.rs:40-42,157-166`, `src-tauri/src/commands.rs:221-291`, `src-tauri/src/models.rs:343-361`, `src-tauri/src/state.rs:27`
+  - **Fixed (2026-12-26):** removed `RunnerInner.generation` and its atomic; pruned `MenuAction` to the four used actions (`quit`, `minimize`, `toggleFullScreen`, `bringToFront`) in `models.rs`, `commands.rs` and `shared/types.ts`, removing the duplicate native About dialog; removed `ELECTRON_*` from `BLOCKED_ENV` and Electron/out-main terms from the runner stack filter.
+
+- [x] **Cross-platform shortcut tooltips hard-code `Ctrl`** — `src/renderer/src/components/Toolbar.tsx:136`, `src/renderer/src/components/TabStrip.tsx:126`, `src/renderer/src/components/ActivityBar.tsx:25,43`
+  - **Fixed (2026-12-26):** `Toolbar` uses `isMac` for its tooltip; `TabStrip` and `ActivityBar` now receive `isMac` from `App` and show `⌘T`/`⌘I` on macOS.
+
+- [x] **Editor diagnostics count excludes ignored codes only in the lens, not in AI context** — `src/renderer/src/components/EditorPane.tsx:35,262`, `src/renderer/src/App.tsx:1000-1046`
+  - **Fixed (2026-12-26):** exported `IGNORED_INLINE_CODES` and `markerCode` from `EditorPane`, and `readEditorDiagnostics` now applies the same ignore set, skips `owner === 'jssandbox'` model markers to avoid duplicating the dedicated runtime marker, and formats diagnostics consistently.
+
+---
+
+## 3. Documentation vs. Code Inconsistencies
+
+### P1
+
+- [x] **Wrong format shortcut in README** — `README.md:332-342` (line 338) vs `src/renderer/src/App.tsx:772-777` and `src/renderer/src/components/MainMenu.tsx:288-293`
+  - **Fixed (2026-12-26)** during the P0 docs pass: README now lists `Alt+Shift+F` for Format and `Ctrl/Cmd+Alt+F` for Find and Replace.
+
+- [x] **README shortcut table is incomplete** — `README.md:330-343` vs `src/renderer/src/App.tsx:752-922` and `src/renderer/src/components/MainMenu.tsx:210-397`
+  - **Fixed (2026-12-26)** during the P0 docs pass: added Open/Save/Save As/Close/Reopen/Snippets/Clear/Stop/Minimize/font-size/fullscreen/comment/replace/magic-comment shortcuts.
+
+- [x] **“Runtime errors are isolated per top-level expression” overstates coverage** — `README.md:49-51,427-430`, `src/engine/compiler.ts:83-163`
+  - **Fixed (2026-12-26):** README Execution bullet, How it works and Limitations now state precisely that top-level expression statements (and console calls) are isolated, while declarations, loops and other top-level statements stop the run on throw.
+
+- [x] **README profile stats contradict each other and `developer.ts`** — `README.md:595,625-626`, `src/renderer/src/developer.ts:24,31-34`
+  - **Fixed (2026-12-26):** README author section now says 15+ years, 30+ open-source libraries and 150+ technical articles, matching the website table and `developer.ts`.
+
+- [x] **README typos: `atlesgit` instead of `atlasgit`** — `README.md:544,605`
+  - **Fixed (2026-12-26):** corrected both AtlasGit links/badges to `atlasgit.rajatmalik.dev` and `github.com/malikrajat/atlasgit-web`; removed the duplicate earlier `## Author` section so only one remains (with the Developer & hire note moved into it).
+
+### P2
+
+- [x] **CHANGELOG `[Unreleased]` says “Nothing yet” despite working-tree changes** — `CHANGELOG.md:8-10`
+  - **Fixed (2026-12-26):** `[Unreleased]` now documents the Sponsor feature, P0/P1/P2 fixes, magic comments, console.table, README/security cleanup; README Sponsor section links the new `docs/sponsor.png` screenshot.
+
+- [x] **CHANGELOG wording about the Node.js “sidecar” and idle shutdown** — `CHANGELOG.md:60-62,107-108`, `README.md:39,351-353`, `src-tauri/src/runner.rs:369-427`
+  - **Fixed (2026-12-26):** CHANGELOG and README now describe per-run Node.js child processes launched from the bundled sidecar binary and the 60-second idle shutdown after the snippet's finished message; README Limitations includes the async cutoff and browser behavior.
+
+- [x] **README “Built-in React” claim contradicts the compiler hint** — `README.md:59-60` vs `src/engine/compiler.ts:298-303`
+  - **Fixed (2026-12-26):** compiler hint now explains the bundled React runtime, workspace overrides (`npm install react react-dom`) and checking bundled engine resources (`npm run build:engine`); added a regression case in `check-compiler-instrumentation.mjs`.
+
+- [x] **About dialog AI feature copy understates providers** — `src/renderer/src/components/AboutDialog.tsx:40-43` vs `README.md:94-104`, `src/renderer/src/types.ts:135-638`
+  - **Fixed (2026-12-26):** About copy now says “Bring your own key for 40+ OpenAI- and Anthropic-compatible providers.”
+
+- [x] **README security wording vs capability/CSP reality** — `README.md:365-368`, `src-tauri/tauri.conf.json:13-16`, `src/renderer/index.html:5-9`
+  - **Fixed (2026-12-26):** README Security section now accurately describes capability-scoped plugin/core permissions, custom commands registered in `lib.rs`, the HTML meta CSP (`app.security.csp` is `null`), browser preview CSP/sandbox, secrets fallback disclosure and AI provider data flow. (The `csp: null` documentation was superseded later the same day by the Phase 4 Tauri CSP enforcement below.)
+
+- [x] **README limitations miss known behavioural limits** — `README.md:419-441`
+  - **Fixed (2026-12-26):** added limitations for the 60 s Node async cutoff, magic-comment evaluation timing, exact-path export maps (no wildcard), temp `.npmrc` relative-path caveat, and lack of update signature/checksum verification. (The update limitation was replaced in Phase 4 by HTTPS + published SHA-256 verification and the checksum-is-not-a-signature caveat.)
+
+- [x] **Settings “Reset all settings” lives in Editor and preserves npm settings** — `src/renderer/src/components/SettingsDialog.tsx:353-365`
+  - **Fixed (2026-12-26):** moved the button to General and renamed it “Reset preferences (keeps npm settings)” with a tooltip listing scope (editor/formatting/appearance/advanced; keeps npm path/.npmrc, tabs, env, snippets, AI).
+
+- [x] **README says checks drive “the real Tauri window through the WebView2 debugging protocol”** — `README.md:394-396`, `scripts/tauri-harness.mjs`
+  - **Fixed (2026-12-26):** README now states the checks are Windows-only, require built executable + generated resources (`npm run bootstrap`, `npm run build:debug`/`build`), and only `smoke` is wired in `package.json`.
+
+---
+
+## 4. Security, Privacy & Trust Gaps
+
+- [x] **Update installer download is executed without signature or checksum verification** — `src-tauri/src/updates.rs`, `src-tauri/src/models.rs`, `src/shared/types.ts`, `src/renderer/src/components/UpdatePrompt.tsx`, `src/renderer/src/components/SettingsDialog.tsx`, `README.md`
+  - **Fixed (2026-12-26):** update feeds, release assets and downloads must use HTTPS; an explicit `JSSANDBOX_ALLOW_INSECURE_UPDATES=1` override exists only for local testing (mock check scripts set it). The shared HTTP client refuses HTTPS-to-HTTP redirects. SHA-256 checksums are read from JSON feed `sha256`/`checksum`, GitHub asset `digest`, or release checksum assets/manifests (`<asset>.sha256(.txt)`, `.sha256sum`, `.checksum(.txt)`, `SHA256SUMS.txt`, `checksums.txt`). `autoInstall` is enabled only for Windows `.exe` assets with HTTPS + a valid checksum; otherwise the prompt opens the download in the browser. `download_update` requires a valid 64-hex SHA-256, hashes the streamed installer, removes mismatches and refuses to launch unverified files. Added 6 Rust unit tests covering normalization, URL security, checksum parsing and asset selection; updated `docs/update-feed.example.json`/README plus update mock checks. (Checksum trust still relies on the HTTPS feed/release source; this is documented.)
+
+- [x] **Secrets can silently fall back to plaintext** — `src-tauri/src/secrets.rs:140-166,194-218`, `README.md:102-104,326-328`
+  - **Disclosed and hardened (2026-12-26):** README Security section and AI key settings explain the local `secrets.json` fallback when DPAPI/keyring is unavailable, including Unix user-only permissions. Added `JSSANDBOX_REQUIRE_SECURE_SECRETS=1` (documented in README and AI settings) which fails closed on key writes and ignores plaintext records when secure storage is unavailable, plus a boolean-flag parsing test (`cargo test --lib` passes).
+
+- [x] **No privacy guard / secret redaction before AI requests** — `src/renderer/src/components/AssistantPanel.tsx:153-193`, `ROADMAP.md:248`
+  - **Documented (2026-12-26):** README Security, AI settings and assistant empty state now state that the current tab code/diagnostics are sent directly to the configured provider. A redaction preview remains future work under `AI-08`.
+
+- [x] **Node download in bootstrap has no checksum check** — `scripts/prepare-node.mjs`
+  - **Fixed (2026-12-26):** `downloadNode()` now downloads `https://nodejs.org/dist/v{version}/SHASUMS256.txt` (cached per run), requires an entry for the exact `node-v{version}-{platform}-{arch}` archive filename, verifies the archive SHA-256 before extraction/copy, and deletes both a mismatched archive and its extraction cache. Unsupported architectures are rejected explicitly and downloads have timeouts. Exported helpers were syntax-checked and the mismatch path was verified against the real nodejs.org checksum file.
+
+- [x] **Tauri config CSP is disabled; only HTML meta CSP applies** — `src-tauri/tauri.conf.json`, `src/renderer/index.html`, `src-tauri/src/lib.rs`, `README.md`
+  - **Fixed (2026-12-26):** `app.security.csp` is now a strict production policy (`default-src 'self'; script-src 'self'` with Tauri-injected hashes; `style-src 'self' 'unsafe-inline'`; `connect-src 'self' ipc: http://ipc.localhost`; `worker-src`/`child-src` `'self' blob:`; `frame-src 'self'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'none'`). `devCsp` adds inline dev scripts and only the local Vite HMR socket; `dangerousDisableAssetCspModification: ["style-src"]` keeps inline style behavior consistent. The `index.html` meta CSP was narrowed from `http: https: ws:` wildcards, and `on_web_resource_request` in `lib.rs` explicitly applies the sandboxed `webview.html` permissive CSP to the browser-preview response instead of inheriting the main-window policy. Verified in the debug build: main-window external `fetch` is blocked by `connect-src`; browser preview `new Function` eval, local `fetch` and DOM rendering work; Node runtime and Tauri app commands work.
+
+- [x] **Browser preview CSP allows broad network/eval** — `src/renderer/public/webview.html:6-9`
+  - **Documented (2026-12-26):** README Security section explains the browser preview's permissive CSP (`connect-src *`, `unsafe-eval`) as an intentional sandbox-only trust boundary; the iframe lacks `allow-same-origin` (verified OK). The permissive policy is now scoped to `webview.html` alone by the main window CSP change above.
+
+---
+
+## 5. Testing, CI & Maintainability Gaps
+
+- [ ] **No unit tests at all** — repository-wide
+  - P0 added `scripts/check-compiler-instrumentation.mjs` (`npm run check:instrumentation`, now 9 cases incl. React hint). P1 added 2 Rust tests; Phase 4 added 7 Rust tests (10 total: `provider_keys_use_distinct_names`, `parses_boolean_environment_flags`, `resolves_root_and_subpath_conditional_exports`, `resolves_condition_object_root_export`, `normalizes_sha256_values`, `formats_sha256_digest`, `requires_https_unless_explicitly_allowed`, `parses_checksum_files`, `prefers_companion_checksum_assets_then_manifests`, `selects_secure_platform_asset_with_digest`). There is still no general JS/TS test runner or `test`/`lint` script.
+  - High-risk pure functions that still need tests: `compileSnippet` (hints + lenient path), `compare_versions`, `normalize_repository`, `extract_specifiers`/`export_target`/`locate_package_types`, `validate_spec`, migration LevelDB parsing, `sanitize_env`.
+
+- [ ] **E2E check scripts are not wired into npm scripts or CI** — `package.json:18-43`, `scripts/check-*.mjs`, `.github/workflows/`
+  - 38 `check-*.mjs` scripts require a manually built debug/release exe and each launches the app itself. README mentions them but gives no command list/index. Only `smoke` is wired.
+  - Add named scripts or a runner (`npm run check <name>` / `npm run check:all`) and a GitHub Actions workflow for `typecheck`, `cargo test`/`clippy`, and smoke (at least on Windows).
+
+- [x] **E2E checks are Windows-only** — `scripts/tauri-harness.mjs`, `scripts/check-packaged-*.mjs` etc.
+  - **Documented (2026-12-26):** README now states clearly that the `scripts/check-*.mjs` suite covers Windows/WebView2 only and Linux/macOS remain unverified by automated checks. Cross-platform E2E implementation is still future work.
+
+- [ ] **No Rust lint/format gate** — `src-tauri/`
+  - No `cargo fmt --check`/`cargo clippy` script; there are `#[allow(dead_code)]`, unused fields (`generation`) and dead enum variants.
+  - Note: P2 removed the unused `generation` field and dead `menu_action` variants; lint/format gates remain to add.
+
+- [x] **Legacy/no-op items to clean up**
+  - **Fixed (2026-12-26):** removed `format.ts` no-op newline replace; removed stale `eslint-disable-next-line` in `TabStrip.tsx`; removed unused `language` dependency/prop from `usePackageTypes`; `loadedFiles` cleanup on cwd/error was added in P1.
+
+- [x] **Smoke/packaged check scripts depend on generated artifacts ignored by git** — `.gitignore:1-6`
+  - **Documented (2026-12-26):** README Development section now says the checks need a built debug/release executable and generated engine/Node resources (`npm run bootstrap`, `npm run build:debug`/`build`).
+
+---
+
+## 6. Release / Working-Tree Hygiene
+
+- [ ] **Commit or split the uncommitted working-tree changes**
+  - Original Sponsor/docs changes: `README.md`, `src/renderer/src/App.tsx`, `AboutDialog.tsx`, `MainMenu.tsx`, `Toolbar.tsx`, `icons.tsx`, `lib/project.ts`, `styles.css`, untracked `.github/FUNDING.yml`.
+  - P0 additions/modifications: `src/engine/compiler.ts`, `src/engine/runner.ts`, `src/renderer/public/webview.html`, `src/shared/types.ts`, `src-tauri/src/{ai.rs,commands.rs,models.rs,runner.rs,secrets.rs}`, `AssistantPanel.tsx`, `src/renderer/src/hooks/useRunner.ts`, `package.json`, `scripts/check-compiler-instrumentation.mjs`, `README.md`, `CHANGELOG.md`, `ROADMAP.md`, `AUDIT_CHECKLIST.md`.
+  - P1 additions/modifications: `src-tauri/src/{lib.rs,packages.rs,types_service.rs}`, `SettingsDialog.tsx`, `SnippetLibrary.tsx`, `StatusBar.tsx`, `usePackageTypes.ts`, `styles.css`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
+  - P2 additions/modifications: `src/renderer/src/components/{AiSettingsPanel.tsx,AssistantPanel.tsx,EditorPane.tsx,ActivityBar.tsx,TabStrip.tsx,Toolbar.tsx,AboutDialog.tsx,SettingsDialog.tsx}`, `src/renderer/src/hooks/usePackageTypes.ts`, `src/renderer/src/lib/format.ts`, `src/renderer/src/App.tsx`, `src-tauri/src/{runner.rs,commands.rs,models.rs,updates.rs}`, `src/shared/types.ts`, `scripts/check-compiler-instrumentation.mjs`, `docs/sponsor.png`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
+  - P4 additions/modifications: `src-tauri/src/{updates.rs,models.rs,secrets.rs,state.rs,lib.rs}`, `src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}`, `src/shared/types.ts`, `src/renderer/index.html`, `src/renderer/src/{App.tsx,components/UpdatePrompt.tsx,components/SettingsDialog.tsx,components/AiSettingsPanel.tsx}`, `scripts/prepare-node.mjs`, `scripts/check-{github-updates,update-manual,update-and-about,packaged-update-about}.mjs`, `docs/update-feed.example.json`, `README.md`, `CHANGELOG.md`, `AUDIT_CHECKLIST.md`.
+  - Suggested split: (1) P0+P1+P2 fixes + regression checks + docs + sponsor screenshot; (2) Phase 4 security hardening + tests + docs; (3) Sponsor UI + FUNDING + README Sponsor section; (4) unrelated README third-party/library/website table updates.
+  - Run `npm run typecheck`, `npm run check:instrumentation`, `cargo test --lib`, `npm run build:debug`, and relevant checks/smoke before committing.
+
+- [x] **Add a CHANGELOG entry for the Sponsor feature and README updates** — `CHANGELOG.md:8-10`
+  - **Fixed (2026-12-26):** `[Unreleased]` now includes Sponsor UI/FUNDING/README entries plus P0–P2 fixes and changes.
+
+- [x] **Add a screenshot for the Sponsor UI / About page** (definition of done) — `ROADMAP.md:321-332`, `docs/`
+  - **Fixed (2026-12-26):** captured `docs/sponsor.png` from the rebuilt debug app and linked it in README Sponsor section.
+
+- [x] **Add the Sponsor feature to README keyboard/shortcut or feature list only if intended** — currently README documents it in the Sponsor section; code matches (title bar, Help menu, About page). No action needed unless UI changes.
+
+- [x] **README duplicate/formatting cleanup** — duplicate `## Author` (`README.md:443,621`), missing blank line before `---` in some added table sections, trailing extra blank lines in Sponsor section.
+  - **Fixed (2026-12-26):** duplicate `## Author` removed in P1 docs pass; missing blank line before `---` after the HabitPilot table row fixed; Sponsor section trailing spacing cleaned when the sponsor screenshot was added.
+
+---
+
+## 7. ROADMAP Backlog — All 116 Items Open
+
+`ROADMAP.md` marks **every** item unchecked. No feature IDs are marked shipped, even where partial groundwork exists (noted in parentheses). This is the full checklist index; details live in `ROADMAP.md`.
+
+### Signature bets (11)
+- [ ] `SIG-01` Run Time Machine
+- [ ] `SIG-02` Run Diff
+- [ ] `SIG-03` Bug Capsule
+- [ ] `SIG-04` Standalone HTML Export
+- [ ] `SIG-05` Test & Benchmark Lab
+- [ ] `SIG-06` Runtime Matrix
+- [ ] `SIG-07` Chatbook
+- [ ] `SIG-08` Project Mode *(partial groundwork: tabs have `filePath`, Open/Save/Save As)*
+- [ ] `SIG-09` Safe Mode
+- [ ] `SIG-10` CLI
+- [ ] `SIG-11` Plugin API
+
+### A. Execution and debugging (13)
+- [ ] `DBG-01` Expression timeline
+- [ ] `DBG-02` Logpoints + Magic Comments *(partial: `//?` magic comments now evaluate/log in Node, Browser and hybrid; gutter logpoint click remains)*
+- [ ] `DBG-03` Console search and filters
+- [ ] `DBG-04` Error explainer
+- [ ] `DBG-05` Async inspector
+- [ ] `DBG-06` Network inspector
+- [ ] `DBG-07` DOM inspector + element picker
+- [ ] `DBG-08` Value inspector 2.0 *(partial: static console inspection supports Map/Set/typed arrays/circular in browser; no expandable graph)*
+- [ ] `DBG-09` Step debugger
+- [ ] `DBG-10` Exception breakpoints
+- [ ] `DBG-11` Coverage map
+- [ ] `DBG-12` Deterministic replay
+- [ ] `DBG-13` Performance profile
+
+### B. Notebook and documentation (9)
+- [ ] `NB-01` Notebook mode
+- [ ] `NB-02` Cell controls
+- [ ] `NB-03` Notebook export
+- [ ] `NB-04` Executable Markdown
+- [ ] `NB-05` Data cells
+- [ ] `NB-06` Presentation mode
+- [ ] `NB-07` Cell snapshots
+- [ ] `NB-08` Notebook templates
+- [ ] `NB-09` Comments and annotations
+
+### C. Testing and benchmarks (10)
+- [ ] `TST-01` Snapshot testing
+- [ ] `TST-02` AI test generation
+- [ ] `TST-03` Property-based testing
+- [ ] `TST-04` API contract tests
+- [ ] `TST-05` Test matrix
+- [ ] `TST-06` Regression pins
+- [ ] `TST-07` Coverage report
+- [ ] `TST-08` Mutation testing lite
+- [ ] `TST-09` Benchmark baselines
+- [ ] `TST-10` Test tags and filtering
+
+### D. Data and APIs (10)
+- [ ] `API-01` Request builder
+- [ ] `API-02` Response explorer
+- [ ] `API-03` cURL import/export
+- [ ] `API-04` JSON/CSV workbench
+- [ ] `API-05` GraphQL explorer
+- [ ] `API-06` WebSocket/SSE console
+- [ ] `API-07` Local mock server
+- [ ] `API-08` SQLite playground
+- [ ] `API-09` Environment profiles *(partial: single enabled env-var set exists)*
+- [ ] `API-10` Response-to-type generator
+
+### E. Projects and packages (12)
+- [ ] `PRJ-01` Multi-file tabs on disk *(partial: Open/Save/Save As + `filePath`; no dirty state/autosave/external change detection)*
+- [ ] `PRJ-02` Project templates
+- [ ] `PRJ-03` package.json / tsconfig awareness *(partial: package manager reads package.json; no scripts, path aliases, compiler options)*
+- [ ] `PRJ-04` Bundle and dependency inspector
+- [ ] `PRJ-05` Package explorer
+- [ ] `PRJ-06` npm audit and license report
+- [ ] `PRJ-07` Git panel
+- [ ] `PRJ-08` Workspace profiles
+- [ ] `PRJ-09` Portable mode
+- [ ] `PRJ-10` Recent workspaces and pins *(partial: single persisted cwd)*
+- [ ] `PRJ-11` Drag/drop files and folders *(drag-drop explicitly disabled in `lib.rs:154`)*
+- [ ] `PRJ-12` File watcher + run on change
+
+### F. Sharing, teaching and collaboration (9)
+- [ ] `SHR-01` Shareable `.jssandbox` snapshot
+- [ ] `SHR-02` Gist/GitHub export
+- [ ] `SHR-03` Embed snippet/iframe
+- [ ] `SHR-04` Copy run as Markdown *(partial: copy individual console entry only)*
+- [ ] `SHR-05` Screenshot/GIF capture
+- [ ] `SHR-06` Local network live share
+- [ ] `SHR-07` Import from CodePen/JSFiddle/StackBlitz
+- [ ] `SHR-08` Share preview and redaction
+- [ ] `SHR-09` Teaching pack export
+
+### G. AI that is different (10)
+- [ ] `AI-01` Inline diff apply *(anti-goal partially violated: auto-apply replaces code without diff/undo)*
+- [ ] `AI-02` Explain this run
+- [ ] `AI-03` Fix from error + verify
+- [ ] `AI-04` Generate tests + run
+- [ ] `AI-05` Local model manager
+- [ ] `AI-06` Streaming responses + stop *(explicitly a current limitation)*
+- [ ] `AI-07` Context picker *(partial: include-code/errors checkbox only)*
+- [ ] `AI-08` Privacy guard
+- [ ] `AI-09` Prompt library *(partial: suggestion chips only)*
+- [ ] `AI-10` Conversation history *(partial: in-memory only, lost on reload)*
+
+### H. Extensibility and automation (9)
+- [ ] `EXT-01` Command palette
+- [ ] `EXT-02` Quick open
+- [ ] `EXT-03` GitHub Action / CI recipe
+- [ ] `EXT-04` User scripts/macros
+- [ ] `EXT-05` URL scheme/deep links
+- [ ] `EXT-06` Local automation API
+- [ ] `EXT-07` Scheduled snippets
+- [ ] `EXT-08` Keybinding editor
+- [ ] `EXT-09` Custom runtime adapters
+
+### I. UX, accessibility and platform (12)
+- [ ] `UX-01` Zen/focus mode
+- [ ] `UX-02` Split editor / tab groups
+- [ ] `UX-03` Detachable panels / multi-window
+- [ ] `UX-04` Custom layouts
+- [ ] `UX-05` High contrast and reduced motion
+- [ ] `UX-06` Screen reader and keyboard audit *(partial: labels on most controls; no focus trap in `Modal.tsx`, tabs are clickable divs with no roving tabindex/keyboard handling)*
+- [ ] `UX-07` Localization
+- [ ] `UX-08` VS Code theme/font import
+- [ ] `UX-09` Tray and global hotkey
+- [ ] `UX-10` Breadcrumbs and symbol outline
+- [ ] `UX-11` Inline color picker/image preview
+- [ ] `UX-12` Crash recovery *(partial: localStorage persistence of tabs/settings/env, debounced 250 ms; no output/notebook recovery)*
+
+### J. Trust and local-first (6)
+- [ ] `TRU-01` Secret environment variables *(current env vars are plaintext; explicitly documented)*
+- [ ] `TRU-02` Audit log
+- [ ] `TRU-03` Package safety check
+- [ ] `TRU-04` Encrypted workspace vault
+- [ ] `TRU-05` Full data export/import
+- [ ] `TRU-06` Offline indicator and guarantees
+
+### K. Learning and community (5)
+- [ ] `LRN-01` Guided tours
+- [ ] `LRN-02` JS Gym / daily challenge
+- [ ] `LRN-03` Algorithm visualizer
+- [ ] `LRN-04` Concept cards
+- [ ] `LRN-05` Snippet gallery
+
+### Definition of done (per roadmap)
+- [ ] Happy path and empty/loading/error states designed
+- [ ] Keyboard accessible, visible focus, sensible shortcuts
+- [ ] Works offline or clearly labels network dependency
+- [ ] Persists and restores across restart
+- [ ] Secrets redacted in logs, capsules and exports
+- [ ] Covered by smoke or focused unit test
+- [ ] README and CHANGELOG updated
+- [ ] Screenshot or GIF captured for release notes
+
+---
+
+## 8. Verified OK (no action needed)
+
+- [x] `npm run typecheck` passes (includes version consistency across `package.json`, `package-lock.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `README.md`, `LICENSE`, `docs/update-feed.example.json`, engine manifest).
+- [x] All 20 themes declared in `types.ts` exist in `monaco-setup.ts` (via presets or CSS-derived themes) and `styles.css`; `isLightTheme` matches Daylight only.
+- [x] All README image/file references exist in `docs/` (screenshots, `update-feed.example.json`).
+- [x] 45 AI provider presets exist (README claim “more than 40” is accurate).
+- [x] External link scheme validation (`http/https/mailto`) is consistent in `files.rs`, `lib.rs` and update notifications.
+- [x] Browser preview iframe has `sandbox` without `allow-same-origin`, matching README privacy statement.
+- [x] 3.0.0 version is consistent across project metadata.
+- [x] Sponsor UI in the working tree matches README claims (title bar, Help → Sponsor, About page), `.github/FUNDING.yml` exists, and `docs/sponsor.png` is linked from README.
+- [x] P2 runtime smoke in the rebuilt debug app confirmed `console.table` renders a table, `//?` magic comments log values, final variable initializers retain their value in async callbacks, and the Sponsor screenshot renders.
+- [x] Phase 4 checks: `cargo test --lib` passes 10 tests (update URL/checksum parsing, asset selection, conditional exports, provider keys, env flags); `scripts/prepare-node.mjs` passes `node --check` and rejects a deliberately corrupted archive against nodejs.org `SHASUMS256.txt`; `scripts/check-*.mjs` HTTP mock update feeds set the explicit insecure-update override and include checksums/digests.
+- [x] Phase 4 CSP runtime check in the rebuilt debug app: main-window external `fetch('https://example.com/')` is blocked by the `connect-src` CSP, while the browser preview runs `new Function('return 40 + 2')()`, fetches a local HTTP server, renders DOM, and the Node runtime plus Tauri app commands still work.
+
+---
+
+## Suggested execution order
+
+1. **P0 bugs — completed 2026-12-26**: final-variable instrumentation, magic comment evaluation, AI key namespace collision, AI auto-apply opt-in + undo.
+2. **P1 correctness/silent failures + docs — completed 2026-12-26**: hybrid preview clear, browser preview on compile error, run-start error surface, package-types error UI/stale libs, subpath conditional exports, package list on cancel/failure, hybrid labels, migration markers, Settings 24h note, System-mode palette highlight, README error-isolation/stats/AtlasGit fixes.
+3. **P2 polish/consistency/docs/release — completed 2026-12-26**: console.table, Show Undefined/React hint/About copy, AI model list reset, Linux rpm, format.ts, legacy Rust cleanup, platform tooltips, diagnostics dedupe, README security/limitations/checks wording, Settings reset move, CHANGELOG Sponsor entries, sponsor screenshot and README cleanup.
+   - Verified with `npm run typecheck`, `npm run check:instrumentation` (9 cases), `cargo test --lib` (3 tests), `npm run build:debug`, and a Playwright runtime smoke (magic comment + table + final-initializer value + sponsor screenshot).
+4. **Security hardening (Phase 4) — completed 2026-12-26**: HTTPS-only update feeds/downloads + SHA-256 verification, opt-in fail-closed secrets (`JSSANDBOX_REQUIRE_SECURE_SECRETS=1`), Node.js download checksum verification via `SHASUMS256.txt`, and Tauri CSP enforcement with a scoped browser-preview exception.
+   - Verified with `npm run typecheck`, `npm run check:instrumentation` (9 cases), `cargo test --lib` (10 tests), `npm run build:debug`, and the runtime CSP check above.
+5. **Tests/CI (open)**: broader unit tests, npm scripts for E2E checks, Windows CI workflow, Rust lint/format gate, then Linux/macOS verification.
+6. **Roadmap (open)**: 116 roadmap items remain unchecked; start with the documented P0 wave (`SIG-01..04`, `DBG-01..03`, `EXT-01/02`, `AI-01`, `TRU-01`, `UX-12`) one area at a time.

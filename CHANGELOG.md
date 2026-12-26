@@ -7,7 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Sponsor buttons in the title bar, Help menu and About dialog, plus
+  `.github/FUNDING.yml` and README Sponsor section.
+- `//? expression` magic comments now log the expression value at that line in
+  Node.js, Browser and hybrid runs; a bare `//?` logs the line's expression or
+  declared variable.
+- **Undo last edit** in the AI assistant restores the code from before the last
+  AI replace/append.
+- `console.table` in Node.js, Browser and hybrid runtimes now renders an aligned
+  table (including selected property columns) instead of a plain object dump.
+
+### Changed
+
+- README updated with accurate shortcuts, runtime-isolation wording, profile
+  stats, AtlasGit links, security/limitations notes and Windows-only E2E check
+  scope.
+- Settings preferences reset button moved to General and renamed to clarify it
+  keeps npm path/.npmrc, workspace tabs, env vars, snippets and AI settings.
+- Stale Electron wording removed from AI error handling and UI copy; legacy
+  unused `menu_action` variants and runner generation counter removed.
+- Shortcut tooltips use the platform modifier on macOS; AI diagnostics context
+  ignores the same lint codes as the inline Error Lens and no longer duplicates
+  the runtime marker.
+- README and CHANGELOG clarify per-run Node.js child processes and the 60-second
+  post-completion idle cutoff; update copy clarifies `.rpm` asset support.
+
+### Security
+
+- Update downloads now require HTTPS (an explicit
+  `JSSANDBOX_ALLOW_INSECURE_UPDATES=1` local-testing override permits plain
+  HTTP), and Windows auto-installation requires and verifies a published SHA-256
+  checksum from the JSON feed (`sha256`/`checksum`), GitHub asset `digest`, or a
+  release checksum asset/manifest before launching the installer. Releases
+  without a checksum open in the default browser instead.
+- `src-tauri/tauri.conf.json` now sets Tauri's main-window CSP (`csp`/`devCsp`)
+  with a narrowed `connect-src` (app origin, Tauri IPC and only the local Vite
+  HMR socket in development); the sandboxed browser preview keeps its own
+  permissive CSP through a per-response override.
+- `npm run prepare:node` now verifies the downloaded Node.js archive against
+  nodejs.org's `SHASUMS256.txt` SHA-256 entry before extraction.
+- Setting `JSSANDBOX_REQUIRE_SECURE_SECRETS=1` makes AI key storage fail closed
+  instead of falling back to plaintext `secrets.json` when DPAPI/keyring storage
+  is unavailable.
+
+### Fixed
+
+- The final single-variable declaration in a snippet keeps its value instead of
+  being overwritten with `undefined` by REPL instrumentation.
+- Clearing an Anthropic API key no longer removes the OpenAI key, and a saved
+  OpenAI key is no longer treated as an Anthropic key.
+- AI edits are no longer applied automatically by default: auto-apply is opt-in
+  and every applied AI edit can be undone from the assistant.
+- Browser previews reload to a blank state after a compile error; Clear and
+  Cancel also clear the hybrid preview snapshot.
+- Type-declaration load failures are shown in the status bar and stale
+  declaration libraries are disposed on error or workspace change.
+- Subpath conditional `exports` in package.json now resolve their `types`
+  condition (root exports, subpaths and condition objects).
+- Cancelled or failed npm operations preserve the installed package list.
+- Snippet metadata and badges distinguish the hybrid runtime from Node.js and
+  Browser, and snippet search matches runtime names.
+- The Settings → Advanced update note now matches the 24-hour “Remind me later”
+  behavior, and the theme palette highlights the effective theme in System mode.
+- Electron 2.x migration treats existing 3.x data as settled permanently and
+  writes matching completion markers; README and CHANGELOG clarify both markers.
+- AI Settings model list clears when the selected provider has no key; Linux
+  update asset selection now includes `.rpm` packages.
+- `Show Undefined` setting description, About AI provider copy and compiler
+  React-resolution hint now match actual behavior; `formatSnippet` no-op newline
+  replacement removed.
 
 ## [3.0.0] - 2026-12-13
 
@@ -57,9 +127,10 @@ Nothing yet.
   design, layout, typography, themes and in-app application menu unchanged.
 - Replaced the Electron main process with a Rust backend and the preload bridge
   with typed Tauri commands and events.
-- Replaced Electron utility processes with dedicated Node.js sidecar processes
-  while preserving console streaming, REPL results, source maps, top-level
-  await, timeout, stop and async output.
+- Replaced Electron utility processes with per-run Node.js child processes
+  launched from the bundled Node.js sidecar binary while preserving console
+  streaming, REPL results, source maps, top-level await, timeout, stop and
+  async output.
 - Moved packaging from electron-builder to Tauri NSIS, DMG, AppImage, deb and
   rpm bundles.
 - Moved the npm package manager, AI provider handling, update service, DPAPI
@@ -104,8 +175,8 @@ Nothing yet.
   event loop stays responsive while Monaco type data is loaded.
 - Packaged esbuild as a Tauri sidecar so compiles use the bundled binary without
   resolving an npm package at runtime.
-- Kept the 60-second idle shutdown for the Node.js runner and the five-minute
-  npm timeout to avoid orphaned processes.
+- Kept the 60-second idle shutdown after the Node.js snippet's finished message
+  and the five-minute npm timeout to avoid orphaned processes.
 
 ### Security
 
@@ -127,9 +198,12 @@ Nothing yet.
 
 ### Migration
 
-- The first 3.x launch imports Electron 2.x `jssandbox:*` local-storage keys.
-- A `.electron-migration-v1` marker prevents re-importing after the user clears
-  local storage.
+- The first 3.x launch imports Electron 2.x `jssandbox:*` local-storage keys
+  when no 3.x settings exist yet; existing 3.x data is treated as settled and
+  left untouched.
+- Completion is recorded by both the `.electron-migration-v1` app-data marker
+  and the `jssandbox:migrated-electron-v1` localStorage flag, preventing
+  re-importing after the user clears local storage.
 - The existing `%APPDATA%\JsSandbox\secrets.json` DPAPI file is read directly,
   so saved AI keys continue to work.
 - The working directory, split layout, theme, snippets, tabs and update

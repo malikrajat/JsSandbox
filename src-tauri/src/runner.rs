@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,8 +21,6 @@ const IDLE_KILL: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_OUTPUT: usize = 200_000;
 const BLOCKED_ENV: &[&str] = &[
-    "ELECTRON_RUN_AS_NODE",
-    "ELECTRON_NO_ATTACH_CONSOLE",
     "NODE_OPTIONS",
     "JSSANDBOX_FILE",
     "JSSANDBOX_CWD",
@@ -38,7 +35,6 @@ pub struct RunnerState {
 
 struct RunnerInner {
     active: Mutex<Option<ActiveRun>>,
-    generation: AtomicU64,
     cleaned: Mutex<HashSet<String>>,
     timeout: Duration,
 }
@@ -54,7 +50,6 @@ impl RunnerState {
         Self {
             inner: Arc::new(RunnerInner {
                 active: Mutex::new(None),
-                generation: AtomicU64::new(0),
                 cleaned: Mutex::new(HashSet::new()),
                 timeout: Duration::from_millis(crate::state::timeout_ms()),
             }),
@@ -112,7 +107,6 @@ impl RunnerState {
     }
 
     pub fn cancel(&self) {
-        self.inner.generation.fetch_add(1, Ordering::SeqCst);
         let active = self
             .inner
             .active
@@ -591,7 +585,7 @@ async fn run_child(
                     Ok(Some(line)) => {
                         if let Some(message) = parse_message(&line) {
                             match message {
-                                RunnerMessage::Console { level, text, timestamp } => {
+                                RunnerMessage::Console { level, text, timestamp, line } => {
                                     emit_event(
                                         app,
                                         runner,
@@ -601,6 +595,7 @@ async fn run_child(
                                             level,
                                             text,
                                             timestamp,
+                                            line,
                                         },
                                     );
                                 }
@@ -697,6 +692,7 @@ enum RunnerMessage {
         level: LogLevel,
         text: String,
         timestamp: u64,
+        line: Option<u32>,
     },
     Clear,
     Dom {
@@ -737,6 +733,10 @@ fn parse_message(line: &str) -> Option<RunnerMessage> {
                     .get("timestamp")
                     .and_then(Value::as_u64)
                     .unwrap_or_else(now_ms),
+                line: value
+                    .get("line")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok()),
             })
         }
         "clear" => Some(RunnerMessage::Clear),
@@ -846,6 +846,7 @@ fn stream_child<R>(
                             level,
                             text: clipped,
                             timestamp: now_ms(),
+                            line: None,
                         },
                     );
                 }

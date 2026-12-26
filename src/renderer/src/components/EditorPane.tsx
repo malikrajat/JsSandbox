@@ -32,10 +32,10 @@ const FILE_EXTENSION: Record<Language, string> = {
   tsx: 'tsx'
 }
 
-const IGNORED_INLINE_CODES = new Set(['6133', '6138', '6192', '6196', '6198', '6199'])
+export const IGNORED_INLINE_CODES = new Set(['6133', '6138', '6192', '6196', '6198', '6199'])
 const MAX_INLINE_LINES = 250
 
-function markerCode(marker: monaco.editor.IMarker): string {
+export function markerCode(marker: monaco.editor.IMarker): string {
   if (typeof marker.code === 'string') return marker.code
   if (marker.code && typeof marker.code === 'object' && 'value' in marker.code) {
     return String(marker.code.value)

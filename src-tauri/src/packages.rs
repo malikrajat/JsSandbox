@@ -178,7 +178,7 @@ async fn execute(
             &app,
             &job_id,
             false,
-            Vec::new(),
+            state.list(&request.cwd),
             Some("The npm operation was cancelled.".to_string()),
         );
         return;
@@ -204,7 +204,13 @@ async fn execute(
             }
         }
         Err(error) => {
-            state.finish(&app, &job_id, false, Vec::new(), Some(error));
+            state.finish(
+                &app,
+                &job_id,
+                false,
+                state.list(&request.cwd),
+                Some(error),
+            );
         }
     }
 }

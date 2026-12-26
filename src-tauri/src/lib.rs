@@ -25,6 +25,11 @@ use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 
 use state::AppState;
 
+/// The browser runtime iframe is intentionally a permissive sandbox. It runs
+/// with `sandbox` enabled and an opaque origin; the main window keeps its
+/// stricter CSP below.
+const PREVIEW_CSP: &str = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; font-src * data:; connect-src *; worker-src blob:; base-uri 'none'; form-action 'none';";
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -125,11 +130,12 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             format!(
                 r#"
                 try {{
-                  if (!localStorage.getItem('jssandbox:settings.v1') &&
-                      !localStorage.getItem('jssandbox:migrated-electron-v1')) {{
-                    const migrated = {json};
-                    for (const [key, value] of Object.entries(migrated)) {{
-                      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+                  if (!localStorage.getItem('jssandbox:migrated-electron-v1')) {{
+                    if (!localStorage.getItem('jssandbox:settings.v1')) {{
+                      const migrated = {json};
+                      for (const [key, value] of Object.entries(migrated)) {{
+                        if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+                      }}
                     }}
                     localStorage.setItem('jssandbox:migrated-electron-v1', '1');
                   }}
@@ -152,6 +158,15 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .additional_browser_args("--disable-spell-checking")
         .devtools(true)
         .disable_drag_drop_handler()
+        .on_web_resource_request(|request, response| {
+            if request.uri().path().trim_start_matches('/') == "webview.html" {
+                if let Ok(value) = tauri::http::HeaderValue::from_str(PREVIEW_CSP) {
+                    response
+                        .headers_mut()
+                        .insert("content-security-policy", value);
+                }
+            }
+        })
         .initialization_script(format!(
             "window.addEventListener('contextmenu', (event) => {{ event.preventDefault(); }}, true);\n{migration_script}"
         ))

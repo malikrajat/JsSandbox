@@ -54,6 +54,7 @@ export interface MainMenuActions {
   documentation: () => void
   reportIssue: () => void
   openTwitter: () => void
+  sponsor: () => void
   copyDebugLog: () => void
   checkForUpdates: () => void
   about: () => void
@@ -380,6 +381,8 @@ export function MainMenu({
           { type: 'item', label: 'Documentation', run: actions.documentation },
           { type: 'item', label: 'Report Issue', run: actions.reportIssue },
           { type: 'item', label: 'X/Twitter', run: actions.openTwitter },
+          SEPARATOR,
+          { type: 'item', label: 'Sponsor JsSandbox on GitHub', run: actions.sponsor },
           SEPARATOR,
           {
             type: 'item',

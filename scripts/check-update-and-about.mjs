@@ -7,6 +7,7 @@ const updateFeed = createServer((_request, response) => {
     JSON.stringify({
       version: '3.0.1',
       url: 'https://example.com/jssandbox/JsSandbox_3.0.1_x64-setup.exe',
+      sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       notes:
         'Tauri 2 desktop shell with the same JsSandbox interface.\nFaster hybrid runtime and package-aware TypeScript.\nFirst-launch import of 2.x tabs, snippets and settings.',
       publishedAt: '2026-12-13'
@@ -22,6 +23,7 @@ const app = await launchApp({
   timeout: 30_000,
   env: {
     ...process.env,
+    JSSANDBOX_ALLOW_INSECURE_UPDATES: '1',
     JSSANDBOX_UPDATE_FEED: `http://127.0.0.1:${port}/update.json`
   }
 })

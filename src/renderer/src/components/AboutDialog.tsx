@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { AppInfo } from '../../../shared/types'
 import { DEVELOPER } from '../developer'
+import { PROJECT_SPONSOR_URL } from '../lib/project'
 import {
   DownloadIcon,
   ExternalLinkIcon,
+  HeartIcon,
   LogoMark,
   MailIcon
 } from './icons'
@@ -37,7 +39,7 @@ const FEATURES = [
   },
   {
     title: 'AI assistant',
-    description: 'Bring your own OpenAI or Anthropic key. Your code and keys never go through a JsSandbox server.'
+    description: 'Bring your own key for 40+ OpenAI- and Anthropic-compatible providers. Your code and keys never go through a JsSandbox server.'
   },
   {
     title: 'Made to fit',
@@ -153,6 +155,31 @@ export function AboutDialog({
               </div>
             ))}
           </div>
+
+          <section className="about-sponsor">
+            <span className="about-sponsor-icon" aria-hidden="true">
+              <HeartIcon width={17} height={17} />
+            </span>
+            <div className="about-sponsor-copy">
+              <h4>Sponsor JsSandbox on GitHub</h4>
+              <p>
+                JsSandbox is free and MIT-licensed. If it saves you time, consider sponsoring
+                its development on GitHub Sponsors — every contribution helps keep it going.
+              </p>
+              <div className="about-sponsor-actions">
+                <button
+                  type="button"
+                  className="sponsor-button"
+                  onClick={() => openExternal(PROJECT_SPONSOR_URL)}
+                  title="Open GitHub Sponsors"
+                >
+                  <HeartIcon className="sponsor-heart-icon" />
+                  <span>Sponsor on GitHub</span>
+                  <ExternalLinkIcon />
+                </button>
+              </div>
+            </div>
+          </section>
 
           <section className="about-made-by">
             <img src={DEVELOPER.photo} alt={DEVELOPER.name} className="about-made-photo" />

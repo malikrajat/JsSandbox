@@ -35,6 +35,7 @@ interface SettingsDialogProps {
   envVars: EnvVar[]
   aiConfig: AiConfig
   hasAiKey: boolean
+  effectiveTheme: ThemeId
   cwd: string
   missingTypes: string[]
   onClose: () => void
@@ -103,6 +104,7 @@ export function SettingsDialog({
   envVars,
   aiConfig,
   hasAiKey,
+  effectiveTheme,
   cwd,
   missingTypes,
   onClose,
@@ -244,6 +246,21 @@ export function SettingsDialog({
                   </select>
                 </label>
               </div>
+
+              <button
+                type="button"
+                className="ghost-button small reset-settings"
+                title="Resets editor, formatting, appearance and advanced settings. Keeps npm path/.npmrc, workspace tabs, environment variables, snippets and AI settings."
+                onClick={() =>
+                  onSettingsChange({
+                    ...DEFAULT_SETTINGS,
+                    npmPath: settings.npmPath,
+                    npmrc: settings.npmrc
+                  })
+                }
+              >
+                Reset preferences (keeps npm settings)
+              </button>
             </div>
           )}
 
@@ -349,20 +366,6 @@ export function SettingsDialog({
                   </select>
                 </label>
               </div>
-
-              <button
-                type="button"
-                className="ghost-button small reset-settings"
-                onClick={() =>
-                  onSettingsChange({
-                    ...DEFAULT_SETTINGS,
-                    npmPath: settings.npmPath,
-                    npmrc: settings.npmrc
-                  })
-                }
-              >
-                Reset all settings
-              </button>
             </div>
           )}
 
@@ -553,7 +556,7 @@ export function SettingsDialog({
                   <button
                     key={theme.id}
                     type="button"
-                    className={`theme-card ${settings.theme === theme.id ? 'is-active' : ''}`}
+                    className={`theme-card ${effectiveTheme === theme.id ? 'is-active' : ''}`}
                     onClick={() =>
                       onSettingsChange({
                         theme: theme.id as ThemeId,
@@ -570,7 +573,7 @@ export function SettingsDialog({
                       <strong>{theme.label}</strong>
                       <small>{theme.description}</small>
                     </span>
-                    {settings.theme === theme.id && <span className="theme-check">✓</span>}
+                    {effectiveTheme === theme.id && <span className="theme-check">✓</span>}
                   </button>
                 ))}
               </div>
@@ -748,7 +751,7 @@ export function SettingsDialog({
                   checked={settings.showUndefined}
                   onChange={(value) => onSettingsChange({ showUndefined: value })}
                   label="Show Undefined"
-                  description="Display the final value even when it is undefined."
+                  description="Show top-level expression results even when their value is undefined."
                 />
                 <Toggle
                   checked={settings.loopProtection}
@@ -774,10 +777,10 @@ export function SettingsDialog({
                   spellCheck={false}
                 />
                 <small>
-                  Optional. Accepts a JSON feed with <code>version</code>, <code>url</code> and{' '}
-                  <code>notes</code>, a GitHub repository such as{' '}
-                  <code>owner/repo</code>, or a GitHub repository URL. Leave empty to use the
-                  repository configured for this build.
+                  Optional, HTTPS only. Accepts a JSON feed with <code>version</code>,{' '}
+                  <code>url</code>, <code>sha256</code> and <code>notes</code>, a GitHub repository
+                  such as <code>owner/repo</code>, or a GitHub repository URL. Leave empty to use
+                  the repository configured for this build.
                 </small>
               </label>
 
@@ -808,10 +811,11 @@ export function SettingsDialog({
               </div>
 
               <p className="settings-note">
-                On Windows, Update now downloads the installer, verifies the transfer and
-                opens it; JsSandbox then closes so the installer can replace the app. Skip a
-                version to stop its prompt, or use “Remind me later” to check again on the
-                next launch.
+                On Windows, Update now downloads the installer over HTTPS, verifies its SHA-256
+                checksum and opens it; JsSandbox then closes so the installer can replace the app.
+                Releases without a published checksum open in your browser instead of running
+                automatically. Skip a version to stop its prompt, or use “Remind me later” to
+                suppress the prompt for 24 hours.
               </p>
             </div>
           )}

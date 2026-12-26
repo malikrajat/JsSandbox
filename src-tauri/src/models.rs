@@ -113,6 +113,8 @@ pub enum RunEvent {
         level: LogLevel,
         text: String,
         timestamp: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        line: Option<u32>,
     },
     Result {
         run_id: String,
@@ -310,6 +312,8 @@ pub struct UpdateCheckResult {
     pub published_at: Option<String>,
     #[serde(default)]
     pub auto_install: Option<bool>,
+    #[serde(default)]
+    pub sha256: Option<String>,
     pub message: String,
 }
 
@@ -320,6 +324,8 @@ pub struct UpdateDownloadRequest {
     #[allow(dead_code)]
     pub version: Option<String>,
     pub url: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -343,19 +349,8 @@ pub struct UpdateDownloadResult {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
-    Undo,
-    Redo,
-    Cut,
-    Copy,
-    Paste,
-    SelectAll,
-    Reload,
-    ToggleDevTools,
     Quit,
     Minimize,
-    Maximize,
-    Close,
-    About,
     ToggleFullScreen,
     BringToFront,
 }

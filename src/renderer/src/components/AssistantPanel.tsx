@@ -9,9 +9,11 @@ interface AssistantPanelProps {
   tab: Tab
   config: AiConfig
   hasKey: boolean
+  canUndo?: boolean
   onClose: () => void
   onOpenSettings: () => void
   onInsert: (code: string, mode: 'replace' | 'append', tabId?: string) => void
+  onUndo?: () => void
   getDiagnostics?: () => string
 }
 
@@ -29,7 +31,7 @@ const EXTENSIONS: Record<Tab['language'], string> = {
   tsx: 'tsx'
 }
 
-const AUTO_APPLY_KEY = 'jssandbox:ai-auto-apply'
+const AUTO_APPLY_KEY = 'jssandbox:ai-auto-apply.v2'
 
 const EDIT_INSTRUCTION =
   'The user wants the current snippet changed. Return the complete updated file in a single fenced code block, without placeholders or omitted code. Keep any explanation outside the code block brief.'
@@ -83,9 +85,9 @@ function splitMessage(text: string): Array<{ type: 'text' | 'code'; content: str
 
 function loadAutoApply(): boolean {
   try {
-    return localStorage.getItem(AUTO_APPLY_KEY) !== 'false'
+    return localStorage.getItem(AUTO_APPLY_KEY) === 'true'
   } catch {
-    return true
+    return false
   }
 }
 
@@ -94,9 +96,11 @@ export function AssistantPanel({
   tab,
   config,
   hasKey,
+  canUndo = false,
   onClose,
   onOpenSettings,
   onInsert,
+  onUndo,
   getDiagnostics
 }: AssistantPanelProps) {
   const [messages, setMessages] = useState<AiChatMessage[]>([])
@@ -151,8 +155,7 @@ export function AssistantPanel({
     }
 
     const provider = getAiProvider(config.provider)
-    const wantsEdit =
-      autoApply && includeCode && isEditRequest(prompt) && !!tab.code.trim()
+    const wantsEdit = includeCode && isEditRequest(prompt) && !!tab.code.trim()
     const contextParts: string[] = []
 
     if (includeCode && tab.code.trim()) {
@@ -200,7 +203,9 @@ export function AssistantPanel({
       }
       setMessages((previous) => [...previous, assistantMessage])
 
-      if (wantsEdit) {
+      // Auto-apply is opt-in. By default the user reviews the returned code and
+      // applies it explicitly; every applied edit can be reverted with Undo.
+      if (wantsEdit && autoApply) {
         const blocks = extractCodeBlocks(response.text)
         if (blocks.length === 1) {
           onInsert(blocks[0], 'replace', tab.id)
@@ -209,10 +214,7 @@ export function AssistantPanel({
         }
       }
     } catch (reason) {
-      const message = (reason instanceof Error ? reason.message : String(reason)).replace(
-        /^Error invoking remote method '[^']+':\s*/,
-        ''
-      )
+      const message = reason instanceof Error ? reason.message : String(reason)
       setMessages((previous) => [
         ...previous,
         { id: newId(), role: 'assistant', content: message, error: true }
@@ -281,7 +283,7 @@ export function AssistantPanel({
           <SparkIcon />
           <div>
             <strong>Add an API key to start</strong>
-            <p>JsSandbox uses your own provider key. It is stored in the main process.</p>
+            <p>JsSandbox uses your own provider key. It is stored in the Rust backend.</p>
           </div>
           <button type="button" className="primary-button small" onClick={onOpenSettings}>
             Set up AI
@@ -299,6 +301,8 @@ export function AssistantPanel({
             <p>
               Generate a snippet, fix an error, or get a second opinion on the current tab.
               The assistant can read editor errors and apply repairs back to the active tab.
+              Requests go directly to your configured provider with the code and diagnostics
+              you include.
             </p>
             <div className="assistant-suggestions">
               {SUGGESTIONS.map((suggestion) => (
@@ -410,7 +414,10 @@ export function AssistantPanel({
               />
               <span>Include code and errors</span>
             </label>
-            <label className="check-row compact" title="Replace the active tab when the AI returns an edit">
+            <label
+              className="check-row compact"
+              title="Opt-in: replace the active tab automatically when the AI returns an edit. Undo restores the previous code."
+            >
               <input
                 type="checkbox"
                 checked={autoApply}
@@ -418,6 +425,16 @@ export function AssistantPanel({
               />
               <span>Auto-apply edits</span>
             </label>
+            {canUndo && onUndo && (
+              <button
+                type="button"
+                className="ghost-button tiny"
+                onClick={onUndo}
+                title="Restore the code from before the last AI edit"
+              >
+                Undo last edit
+              </button>
+            )}
           </div>
           <button
             type="button"

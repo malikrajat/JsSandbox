@@ -193,6 +193,116 @@
           )
         }
 
+        function tableCell(value) {
+          if (typeof value === 'string') return "'" + value + "'"
+          return describe(value, 0, new WeakSet(), false).replace(/\s+/g, ' ')
+        }
+
+        function isRecord(value) {
+          return value !== null && typeof value === 'object' && !Array.isArray(value)
+        }
+
+        function renderTable(header, rows) {
+          var widths = header.map(function (cell, index) {
+            var width = String(cell).length
+            rows.forEach(function (row) {
+              var length = String(row[index] || '').length
+              if (length > width) width = length
+            })
+            return width
+          })
+          function border(left, middle, right) {
+            return (
+              left +
+              widths
+                .map(function (width) {
+                  return '─'.repeat(width + 2)
+                })
+                .join(middle) +
+              right
+            )
+          }
+          function renderRow(cells) {
+            return (
+              '│' +
+              cells
+                .map(function (cell, index) {
+                  var value = String(cell)
+                  while (value.length < widths[index]) value += ' '
+                  return ' ' + value + ' '
+                })
+                .join('│') +
+              '│'
+            )
+          }
+          return [
+            border('┌', '┬', '┐'),
+            renderRow(header),
+            border('├', '┼', '┤')
+          ]
+            .concat(rows.map(renderRow))
+            .concat([border('└', '┴', '┘')])
+            .join('\n')
+        }
+
+        function formatTable(data, properties) {
+          var rows = []
+          if (Array.isArray(data)) {
+            data.forEach(function (value, index) {
+              rows.push({ index: String(index), value: value })
+            })
+          } else if (data instanceof Map) {
+            data.forEach(function (value, key) {
+              rows.push({ index: String(key), value: value })
+            })
+          } else if (data !== null && typeof data === 'object') {
+            Object.keys(data).forEach(function (key) {
+              rows.push({ index: key, value: data[key] })
+            })
+          } else {
+            return describe(data, 0, new WeakSet(), false)
+          }
+
+          if (rows.length === 0) return '(empty)'
+
+          var keys = []
+          rows.forEach(function (row) {
+            if (!isRecord(row.value)) return
+            Object.keys(row.value).forEach(function (key) {
+              if (keys.indexOf(key) === -1) keys.push(key)
+            })
+          })
+
+          var columns =
+            keys.length > 0
+              ? properties && properties.length > 0
+                ? properties.slice()
+                : keys
+              : []
+
+          if (columns.length === 0) {
+            return renderTable(
+              ['(index)', 'Values'],
+              rows.map(function (row) {
+                return [row.index, tableCell(row.value)]
+              })
+            )
+          }
+
+          return renderTable(
+            ['(index)'].concat(columns),
+            rows.map(function (row) {
+              return [row.index].concat(
+                columns.map(function (column) {
+                  return isRecord(row.value) && column in row.value
+                    ? tableCell(row.value[column])
+                    : ''
+                })
+              )
+            })
+          )
+        }
+
         function log(level, args) {
           send({ type: 'console', level: level, text: formatArgs(args) })
         }
@@ -212,8 +322,8 @@
         window.console.dir = function (value) {
           log('log', [value])
         }
-        window.console.table = function (value) {
-          log('log', [value])
+        window.console.table = function (value, properties) {
+          log('log', [formatTable(value, properties)])
         }
         window.console.assert = function (condition) {
           if (!condition) {
@@ -375,12 +485,23 @@
           installEnv(data.env)
           var showUndefined = data.showUndefined === true
           window.__JSSANDBOX_RESULT__ = function (line, value) {
-            if (value === undefined && !showUndefined) return
+            if (value !== undefined || showUndefined) {
+              send({
+                type: 'result',
+                text: clip(describe(value, 0, new WeakSet(), true)),
+                line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
+              })
+            }
+            return value
+          }
+          window.__JSSANDBOX_MAGIC__ = function (line, value) {
             send({
-              type: 'result',
-              text: clip(describe(value, 0, new WeakSet(), true)),
+              type: 'console',
+              level: 'log',
+              text: clip(describe(value, 0, new WeakSet(), false)),
               line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
             })
+            return value
           }
           window.__JSSANDBOX_REPORT_ERROR__ = function (line, error) {
             var location =
@@ -425,8 +546,8 @@
             })
             send({ type: 'finished', durationMs: performance.now() - started })
           } finally {
-            delete window.__JSSANDBOX_RESULT__
-            delete window.__JSSANDBOX_REPORT_ERROR__
+            // Keep the instrumentation callbacks available so async callbacks
+            // (timers, promises) can still log results and magic comments.
             running = false
           }
         })

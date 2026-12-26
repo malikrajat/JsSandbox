@@ -41,5 +41,5 @@ export async function formatSnippet(
     endOfLine: 'lf'
   })
 
-  return result.replace(/\n$/, '\n')
+  return result
 }

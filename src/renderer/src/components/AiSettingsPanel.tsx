@@ -48,10 +48,16 @@ export function AiSettingsPanel({
     setTestResult(null)
     setModels([])
     setModelsError(null)
+    setModelsLoading(false)
   }, [config.provider, config.baseUrl])
 
   useEffect(() => {
-    if (!providerReady) return
+    if (!providerReady) {
+      setModels([])
+      setModelsError(null)
+      setModelsLoading(false)
+      return
+    }
     let cancelled = false
     const timer = window.setTimeout(() => {
       setModelsLoading(true)
@@ -68,12 +74,7 @@ export function AiSettingsPanel({
         })
         .catch((reason) => {
           if (!cancelled) {
-            setModelsError(
-              (reason instanceof Error ? reason.message : String(reason)).replace(
-                /^Error invoking remote method '[^']+':\s*/,
-                ''
-              )
-            )
+            setModelsError(reason instanceof Error ? reason.message : String(reason))
           }
         })
         .finally(() => {
@@ -106,12 +107,7 @@ export function AiSettingsPanel({
       })
       setModels(result.models)
     } catch (reason) {
-      setModelsError(
-        (reason instanceof Error ? reason.message : String(reason)).replace(
-          /^Error invoking remote method '[^']+':\s*/,
-          ''
-        )
-      )
+      setModelsError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       setModelsLoading(false)
     }
@@ -172,12 +168,7 @@ export function AiSettingsPanel({
       })
       setTestResult(`Connected. ${preset.label} replied: ${response.text.slice(0, 200)}`)
     } catch (reason) {
-      setError(
-        (reason instanceof Error ? reason.message : String(reason)).replace(
-          /^Error invoking remote method '[^']+':\s*/,
-          ''
-        )
-      )
+      setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       setBusy(false)
     }
@@ -202,9 +193,9 @@ export function AiSettingsPanel({
         <div>
           <h3>AI assistant</h3>
           <p>
-            Bring your own key. Requests run in the main process, keyed per provider. The
-            assistant can read the active tab and its errors, then apply returned code back to
-            the editor.
+            Bring your own key. Requests run in the Rust backend (Tauri), keyed per provider.
+            The assistant can read the active tab and its errors, then apply returned code
+            back to the editor.
           </p>
         </div>
       </div>
@@ -326,8 +317,12 @@ export function AiSettingsPanel({
           </button>
         </div>
         <small>
-          Encrypted with {SECURE_STORAGE_LABEL} when available. Keys are keyed per
-          provider and never exposed to the page.
+          Encrypted with {SECURE_STORAGE_LABEL} when available. If secure storage
+          fails, the key falls back to the local <code>secrets.json</code> app-data
+          file (user-only permissions on Unix) unless{' '}
+          <code>JSSANDBOX_REQUIRE_SECURE_SECRETS=1</code> is set. Keys are keyed
+          per provider and never sent back to the page. The assistant sends the
+          current tab code and diagnostics you include to the selected provider.
           {preset.keyUrl && (
             <>
               {' '}

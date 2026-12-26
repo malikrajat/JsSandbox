@@ -158,7 +158,7 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 ### A. Execution and debugging
 
 - [ ] **DBG-01 · Expression timeline** — See each top-level expression's status, duration, output and error; click a row to jump to its line. `P0` · `M` · `Unique 4/5`
-- [ ] **DBG-02 · Logpoints + Magic Comments** — Click the gutter to log any expression, and support a comment form such as `//? value` without editing `console.log`. `P0` · `S` · `Unique 2/5` (parity, high value)
+- [ ] **DBG-02 · Logpoints + Magic Comments** — Click the gutter to log any expression, and support a comment form such as `//? value` without editing `console.log`. `P0` · `S` · `Unique 2/5` (parity, high value) *(Magic comments `//?` are implemented across Node.js, Browser and hybrid runs; gutter logpoint click and magic-comment UI beyond the line toggle remain open.)*
 - [ ] **DBG-03 · Console search and filters** — Filter by text, regex, level, runtime or run; pin entries; group repeated logs; clear one group. `P0` · `S` · `Unique 3/5`
 - [ ] **DBG-04 · Error explainer** — Plain-language cause, likely fix, relevant docs link and a "try this" snippet; offline rules first, optional AI second. `P1` · `M` · `Unique 4/5`
 - [ ] **DBG-05 · Async inspector** — Visualize pending promises, timers, intervals and event-loop phases; click a pending task to see its creation stack. `P1` · `L` · `Unique 5/5`

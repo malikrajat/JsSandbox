@@ -8,6 +8,7 @@ const feed = createServer((_request, response) => {
     JSON.stringify({
       version: '3.0.1',
       url: 'https://example.com/jssandbox/JsSandbox-3.0.1-Setup.exe',
+      sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       notes: 'Packaged update prompt smoke test.',
       publishedAt: '2026-12-01'
     })
@@ -22,6 +23,7 @@ const app = await launchApp({
   timeout: 60_000,
   env: {
     ...process.env,
+    JSSANDBOX_ALLOW_INSECURE_UPDATES: '1',
     JSSANDBOX_UPDATE_FEED: `http://127.0.0.1:${port}/update.json`
   }
 })

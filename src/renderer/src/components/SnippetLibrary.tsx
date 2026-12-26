@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Snippet, Tab } from '../types'
-import { LANGUAGE_LABELS } from '../types'
+import { LANGUAGE_LABELS, RUNTIME_LABELS } from '../types'
 import { Modal } from './Modal'
 import { LibraryIcon, TrashIcon } from './icons'
 
@@ -57,7 +57,9 @@ export function SnippetLibrary({
       (snippet) =>
         snippet.name.toLowerCase().includes(query) ||
         snippet.code.toLowerCase().includes(query) ||
-        snippet.language.includes(query)
+        snippet.language.includes(query) ||
+        snippet.runtime.includes(query) ||
+        RUNTIME_LABELS[snippet.runtime].toLowerCase().includes(query)
     )
   }, [snippets, search])
 
@@ -112,7 +114,7 @@ export function SnippetLibrary({
         {activeTab && (
           <div className="snippet-save-meta">
             {LANGUAGE_LABELS[activeTab.language]} ·{' '}
-            {activeTab.runtime === 'browser' ? 'Browser' : 'Node.js'} ·{' '}
+            {RUNTIME_LABELS[activeTab.runtime]} ·{' '}
             {activeTab.code.split('\n').length} lines
           </div>
         )}
@@ -149,8 +151,10 @@ export function SnippetLibrary({
                   <span className={`language-badge language-${snippet.language}`}>
                     {LANGUAGE_LABELS[snippet.language]}
                   </span>
-                  {snippet.runtime === 'browser' && (
-                    <span className="language-badge language-browser">Browser</span>
+                  {snippet.runtime !== 'node' && (
+                    <span className={`language-badge language-${snippet.runtime}`}>
+                      {RUNTIME_LABELS[snippet.runtime]}
+                    </span>
                   )}
                 </div>
                 <pre className="snippet-preview">

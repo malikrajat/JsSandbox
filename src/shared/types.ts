@@ -46,6 +46,7 @@ export type RunEvent =
       level: LogLevel
       text: string
       timestamp: number
+      line?: number
     }
   | { kind: 'result'; runId: string; text: string; durationMs: number; line?: number }
   | { kind: 'clear'; runId: string }
@@ -137,6 +138,7 @@ export interface UpdateCheckResult {
   notes?: string
   publishedAt?: string
   autoInstall?: boolean
+  sha256?: string
   message: string
 }
 
@@ -150,6 +152,7 @@ export interface UpdateNotification {
 export interface UpdateDownloadRequest {
   version?: string
   url: string
+  sha256?: string
 }
 
 export interface UpdateDownloadProgress {
@@ -164,22 +167,7 @@ export interface UpdateDownloadResult {
   openedExternally?: boolean
 }
 
-export type MenuAction =
-  | 'undo'
-  | 'redo'
-  | 'cut'
-  | 'copy'
-  | 'paste'
-  | 'selectAll'
-  | 'reload'
-  | 'toggleDevTools'
-  | 'quit'
-  | 'minimize'
-  | 'maximize'
-  | 'close'
-  | 'about'
-  | 'toggleFullScreen'
-  | 'bringToFront'
+export type MenuAction = 'quit' | 'minimize' | 'toggleFullScreen' | 'bringToFront'
 
 export interface OpenFileResult {
   path: string

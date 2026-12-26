@@ -13,6 +13,8 @@ interface StatusBarProps {
   typePackages: string[]
   typeMissing: string[]
   typeTruncated: boolean
+  typeLoading: boolean
+  typeError: string | null
   onRuntimeChange: (runtime: Runtime) => void
   onLanguageChange: (language: Language) => void
   onPickDirectory: () => void
@@ -38,12 +40,16 @@ export function StatusBar({
   typePackages,
   typeMissing,
   typeTruncated,
+  typeLoading,
+  typeError,
   onRuntimeChange,
   onLanguageChange,
   onPickDirectory,
   onShowTypes
 }: StatusBarProps) {
   const typeTitle = [
+    typeError ? `Could not load type declarations: ${typeError}` : '',
+    typeLoading ? 'Loading package type declarations…' : '',
     typePackages.length
       ? `Type declarations loaded: ${typePackages.join(', ')}`
       : 'No package type declarations loaded yet',
@@ -54,6 +60,12 @@ export function StatusBar({
   ]
     .filter(Boolean)
     .join('\n\n')
+  const showTypeChip =
+    typeLoading ||
+    !!typeError ||
+    typePackages.length > 0 ||
+    typeMissing.length > 0 ||
+    typeTruncated
 
   return (
     <footer className="statusbar">
@@ -80,14 +92,20 @@ export function StatusBar({
             ENV {envCount}
           </span>
         )}
-        {(typePackages.length > 0 || typeMissing.length > 0) && (
+        {showTypeChip && (
           <button
             type="button"
-            className={`types-chip ${typeMissing.length > 0 ? 'has-missing' : ''}`}
+            className={`types-chip ${typeError ? 'has-error' : ''} ${
+              typeMissing.length > 0 ? 'has-missing' : ''
+            }`}
             title={typeTitle}
             onClick={onShowTypes}
           >
-            Types {typePackages.length}
+            {typeError
+              ? 'Types error'
+              : typeLoading && typePackages.length === 0
+                ? 'Types …'
+                : `Types ${typePackages.length}`}
             {typeMissing.length > 0 ? ` · ${typeMissing.length} missing` : ''}
           </button>
         )}

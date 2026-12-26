@@ -255,20 +255,15 @@ fn resolve_file_candidate(base: &Path) -> Option<PathBuf> {
         .find(|candidate| is_declaration(candidate) && candidate.is_file())
 }
 
-fn export_target(value: &Value, key: &str) -> Option<String> {
+fn resolve_export_conditions(value: &Value) -> Option<String> {
     match value {
         Value::String(target) => Some(target.clone()),
-        Value::Array(items) => items.iter().find_map(|item| export_target(item, key)),
+        Value::Array(items) => items.iter().find_map(resolve_export_conditions),
         Value::Object(record) => {
-            if let Some(target) = record.get(key) {
-                return export_target(target, key);
-            }
-            if key == "." && !record.keys().any(|entry| entry.starts_with('.')) {
-                for condition in ["types", "import", "require", "node", "browser", "default"] {
-                    if let Some(value) = record.get(condition) {
-                        if let Some(target) = export_target(value, key) {
-                            return Some(target);
-                        }
+            for condition in ["types", "import", "require", "node", "browser", "default"] {
+                if let Some(value) = record.get(condition) {
+                    if let Some(target) = resolve_export_conditions(value) {
+                        return Some(target);
                     }
                 }
             }
@@ -278,16 +273,36 @@ fn export_target(value: &Value, key: &str) -> Option<String> {
     }
 }
 
+fn export_target(package: &Value, subpath: &str) -> Option<String> {
+    let exports = package.get("exports")?;
+    if subpath.is_empty() {
+        return match exports {
+            Value::String(_) | Value::Array(_) => resolve_export_conditions(exports),
+            Value::Object(record) => {
+                if let Some(entry) = record.get(".") {
+                    resolve_export_conditions(entry)
+                } else if !record.keys().any(|key| key.starts_with('.')) {
+                    resolve_export_conditions(exports)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+    }
+
+    let record = exports.as_object()?;
+    let entry = record.get(&format!("./{subpath}"))?;
+    resolve_export_conditions(entry)
+}
+
 fn resolve_types_entry(package_dir: &Path, subpath: &str) -> Option<PathBuf> {
     let package = read_json(&package_dir.join("package.json"));
     let mut candidates = Vec::new();
 
     if !subpath.is_empty() {
         if let Some(package) = &package {
-            if let Some(target) = package
-                .get("exports")
-                .and_then(|exports| export_target(exports, &format!("./{subpath}")))
-            {
+            if let Some(target) = export_target(package, subpath) {
                 candidates.push(package_dir.join(target));
             }
         }
@@ -300,10 +315,7 @@ fn resolve_types_entry(package_dir: &Path, subpath: &str) -> Option<PathBuf> {
             if let Some(types) = package.get("typings").and_then(Value::as_str) {
                 candidates.push(package_dir.join(types));
             }
-            if let Some(target) = package
-                .get("exports")
-                .and_then(|exports| export_target(exports, "."))
-            {
+            if let Some(target) = export_target(package, "") {
                 candidates.push(package_dir.join(target));
             }
         }
@@ -624,5 +636,56 @@ pub fn load(request: &TypeRequest, fallback_roots: &[PathBuf]) -> TypeBundle {
         packages: context.packages.into_iter().collect(),
         missing: context.missing.into_iter().collect(),
         truncated: context.truncated,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_types_entry;
+    use std::fs;
+
+    #[test]
+    fn resolves_root_and_subpath_conditional_exports() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir_all(root.join("dist")).unwrap();
+        fs::write(
+            root.join("package.json"),
+            r#"{
+                "name": "demo",
+                "exports": {
+                    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.mjs" },
+                    "./sub": { "import": "./dist/sub.mjs", "types": "./dist/sub.d.ts" }
+                }
+            }"#,
+        )
+        .unwrap();
+        fs::write(root.join("dist/index.d.ts"), "export declare const root: number;\n").unwrap();
+        fs::write(root.join("dist/sub.d.ts"), "export declare const sub: number;\n").unwrap();
+
+        let root_entry = resolve_types_entry(root, "").expect("root export should resolve");
+        assert!(root_entry.ends_with("dist/index.d.ts"));
+
+        let sub_entry = resolve_types_entry(root, "sub").expect("subpath export should resolve");
+        assert!(sub_entry.ends_with("dist/sub.d.ts"));
+    }
+
+    #[test]
+    fn resolves_condition_object_root_export() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir_all(root.join("types")).unwrap();
+        fs::write(
+            root.join("package.json"),
+            r#"{
+                "name": "demo",
+                "exports": { "import": "./dist/index.mjs", "types": "./types/index.d.ts" }
+            }"#,
+        )
+        .unwrap();
+        fs::write(root.join("types/index.d.ts"), "export declare const root: number;\n").unwrap();
+
+        let entry = resolve_types_entry(root, "").expect("root conditions should resolve");
+        assert!(entry.ends_with("types/index.d.ts"));
     }
 }

@@ -1,5 +1,14 @@
 import { useState } from 'react'
-import { FolderIcon, LogoMark, MenuIcon, PlayIcon, PlusIcon, SparkIcon, StopIcon } from './icons'
+import {
+  FolderIcon,
+  HeartIcon,
+  LogoMark,
+  MenuIcon,
+  PlayIcon,
+  PlusIcon,
+  SparkIcon,
+  StopIcon
+} from './icons'
 import { MainMenu } from './MainMenu'
 import type { MainMenuProps } from './MainMenu'
 
@@ -106,6 +115,17 @@ export function Toolbar({
           <span className="switch-label">Auto-run</span>
         </label>
 
+        <button
+          type="button"
+          className="sponsor-button topbar-sponsor"
+          onClick={menu.actions.sponsor}
+          title="Sponsor JsSandbox on GitHub"
+          aria-label="Sponsor JsSandbox on GitHub"
+        >
+          <HeartIcon className="sponsor-heart-icon" />
+          <span>Sponsor</span>
+        </button>
+
         <span className="topbar-separator" />
 
         <div className="toolbar-icon-group">
@@ -113,7 +133,7 @@ export function Toolbar({
             type="button"
             className="icon-button"
             onClick={onNewTab}
-            title="New tab (Ctrl+T)"
+            title={isMac ? 'New tab (⌘T)' : 'New tab (Ctrl+T)'}
             aria-label="New tab"
           >
             <PlusIcon />

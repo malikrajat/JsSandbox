@@ -71,10 +71,217 @@ function isConsoleCall(expression: ts.Expression): boolean {
   return false
 }
 
+interface MagicComment {
+  start: number
+  end: number
+  line: number
+  expression: string
+  standalone: boolean
+}
+
+interface StatementInfo {
+  node: ts.Statement
+  parent: ts.Node | undefined
+  start: number
+  end: number
+  startLine: number
+  endLine: number
+}
+
+interface Replacement {
+  start: number
+  end: number
+  text: string
+}
+
+function collectMagicComments(source: string, file: ts.SourceFile): MagicComment[] {
+  if (!source.includes('//?')) return []
+  const comments: MagicComment[] = []
+  const seen = new Set<number>()
+
+  const inspect = (ranges: readonly ts.CommentRange[] | undefined) => {
+    if (!ranges) return
+    for (const range of ranges) {
+      if (range.kind !== ts.SyntaxKind.SingleLineCommentTrivia) continue
+      if (seen.has(range.pos)) continue
+      const text = source.slice(range.pos, range.end)
+      if (!text.startsWith('//?')) continue
+      seen.add(range.pos)
+      const line = file.getLineAndCharacterOfPosition(range.pos).line + 1
+      const lineStart = source.lastIndexOf('\n', range.pos - 1) + 1
+      comments.push({
+        start: range.pos,
+        end: range.end,
+        line,
+        expression: text.slice(3).trim(),
+        standalone: source.slice(lineStart, range.pos).trim() === ''
+      })
+    }
+  }
+
+  const visit = (node: ts.Node) => {
+    inspect(ts.getLeadingCommentRanges(source, node.getFullStart()))
+    inspect(ts.getTrailingCommentRanges(source, node.getEnd()))
+    if (node.kind >= ts.SyntaxKind.FirstNode) {
+      for (const child of node.getChildren(file)) visit(child)
+    }
+  }
+
+  visit(file)
+  return comments.sort((left, right) => left.start - right.start)
+}
+
+function magicLogCode(line: number, expression: string): string {
+  return `try{globalThis.__JSSANDBOX_MAGIC__?.(${line}, (${expression}))}catch(__jssandboxError){globalThis.__JSSANDBOX_REPORT_ERROR__?.(${line}, __jssandboxError)};`
+}
+
+function defaultMagicExpression(
+  statement: StatementInfo,
+  source: string,
+  file: ts.SourceFile
+): string | null {
+  const node = statement.node
+  if (ts.isVariableStatement(node)) {
+    const declarations = node.declarationList.declarations
+    if (declarations.length === 1 && ts.isIdentifier(declarations[0].name)) {
+      return declarations[0].name.text
+    }
+    return null
+  }
+  if (ts.isExpressionStatement(node)) {
+    return source.slice(node.expression.getStart(file), node.expression.getEnd())
+  }
+  return null
+}
+
+function isSingleStatementBody(parent: ts.Node, node: ts.Node): boolean {
+  switch (parent.kind) {
+    case ts.SyntaxKind.IfStatement:
+      return (
+        (parent as ts.IfStatement).thenStatement === node ||
+        (parent as ts.IfStatement).elseStatement === node
+      )
+    case ts.SyntaxKind.WhileStatement:
+      return (parent as ts.WhileStatement).statement === node
+    case ts.SyntaxKind.DoStatement:
+      return (parent as ts.DoStatement).statement === node
+    case ts.SyntaxKind.ForStatement:
+      return (parent as ts.ForStatement).statement === node
+    case ts.SyntaxKind.ForInStatement:
+      return (parent as ts.ForInStatement).statement === node
+    case ts.SyntaxKind.ForOfStatement:
+      return (parent as ts.ForOfStatement).statement === node
+    case ts.SyntaxKind.WithStatement:
+      return (parent as ts.WithStatement).statement === node
+    case ts.SyntaxKind.LabeledStatement:
+      return (parent as ts.LabeledStatement).statement === node
+    default:
+      return false
+  }
+}
+
+function buildMagicReplacements(
+  source: string,
+  file: ts.SourceFile,
+  comments: MagicComment[]
+): Replacement[] {
+  const replacements: Replacement[] = []
+  const statements: StatementInfo[] = []
+  const nodes: Array<{ node: ts.Node; start: number; end: number }> = []
+
+  const visit = (node: ts.Node, parent: ts.Node | undefined) => {
+    if (node.kind !== ts.SyntaxKind.SourceFile) {
+      const start = node.getStart(file)
+      const end = node.getEnd()
+      nodes.push({ node, start, end })
+      if (
+        ts.isStatement(node) &&
+        node.kind !== ts.SyntaxKind.Block &&
+        node.kind !== ts.SyntaxKind.ModuleBlock
+      ) {
+        const startLine =
+          file.getLineAndCharacterOfPosition(start).line + 1
+        const endLine = file.getLineAndCharacterOfPosition(end).line + 1
+        statements.push({ node, parent, start, end, startLine, endLine })
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, node))
+  }
+  visit(file, undefined)
+
+  const safeContainers = new Set<ts.SyntaxKind>([
+    ts.SyntaxKind.SourceFile,
+    ts.SyntaxKind.Block,
+    ts.SyntaxKind.ModuleBlock,
+    ts.SyntaxKind.CaseClause,
+    ts.SyntaxKind.DefaultClause
+  ])
+  const grouped = new Map<StatementInfo, string[]>()
+
+  for (const comment of comments) {
+    if (comment.standalone) {
+      const smallest = nodes
+        .filter((entry) => entry.start <= comment.start && comment.start <= entry.end)
+        .sort((left, right) => left.end - left.start - (right.end - right.start))[0]
+      if (!smallest || safeContainers.has(smallest.node.kind)) {
+        if (comment.expression) {
+          replacements.push({
+            start: comment.start,
+            end: comment.start,
+            text: `;${magicLogCode(comment.line, comment.expression)}`
+          })
+        }
+        continue
+      }
+    }
+
+    const candidates = statements
+      .filter(
+        (entry) =>
+          entry.startLine <= comment.line && comment.line <= entry.endLine
+      )
+      .sort(
+        (left, right) =>
+          left.end - left.start - (right.end - right.start) ||
+          right.start - left.start
+      )
+    const target = candidates[0]
+    if (!target) continue
+
+    const expression =
+      comment.expression || defaultMagicExpression(target, source, file)
+    if (!expression) continue
+
+    const logs = grouped.get(target) ?? []
+    logs.push(magicLogCode(comment.line, expression))
+    grouped.set(target, logs)
+  }
+
+  for (const [target, logs] of grouped) {
+    const logText = logs.join('')
+    if (target.parent && isSingleStatementBody(target.parent, target.node)) {
+      replacements.push({
+        start: target.start,
+        end: target.end,
+        text: `{${source.slice(target.start, target.end)};${logText}}`
+      })
+    } else {
+      replacements.push({
+        start: target.end,
+        end: target.end,
+        text: `;${logText}`
+      })
+    }
+  }
+
+  return replacements
+}
+
 /**
  * Wraps top-level expression statements so the runner can display each value as
  * soon as it executes. This is what makes it possible to see earlier results
- * when a later line throws.
+ * when a later line throws. It also turns `//? expression` magic comments into
+ * log calls at the end of the line that contains them.
  *
  * Every edit is made in place, on the existing lines, so line numbers in stack
  * traces stay accurate. Console calls are left alone because they already
@@ -84,14 +291,25 @@ export function instrumentSnippet(source: string, language: Language): string {
   if (!source.trim()) return source
 
   const fileName = `snippet.${EXTENSIONS[language]}`
-  const file = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind(language)
-  )
-  const replacements: Array<{ start: number; end: number; text: string }> = []
+  const kind = scriptKind(language)
+  const original = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind)
+  const magicComments = collectMagicComments(source, original)
+
+  let cleaned = source
+  if (magicComments.length > 0) {
+    for (const comment of [...magicComments].sort((left, right) => right.start - left.start)) {
+      cleaned =
+        cleaned.slice(0, comment.start) +
+        ' '.repeat(comment.end - comment.start) +
+        cleaned.slice(comment.end)
+    }
+  }
+
+  const file =
+    magicComments.length > 0
+      ? ts.createSourceFile(fileName, cleaned, ts.ScriptTarget.Latest, true, kind)
+      : original
+  const replacements: Replacement[] = []
 
   let inDirectivePrologue = true
   for (const statement of file.statements) {
@@ -112,7 +330,7 @@ export function instrumentSnippet(source: string, language: Language): string {
     const start = expression.getStart(file)
     const end = expression.getEnd()
     const line = file.getLineAndCharacterOfPosition(start).line + 1
-    const expressionText = source.slice(start, end)
+    const expressionText = cleaned.slice(start, end)
     if (isConsoleCall(expression)) {
       replacements.push({
         start,
@@ -129,7 +347,9 @@ export function instrumentSnippet(source: string, language: Language): string {
   }
 
   // Keep the friendly behaviour of showing a final single-variable initializer,
-  // even though it is a declaration rather than an expression statement.
+  // even though it is a declaration rather than an expression statement. The
+  // result callback returns its value so the initializer is not overwritten
+  // with undefined.
   const last = file.statements[file.statements.length - 1]
   if (last && ts.isVariableStatement(last)) {
     const declarations = last.declarationList.declarations
@@ -142,17 +362,21 @@ export function instrumentSnippet(source: string, language: Language): string {
         replacements.push({
           start,
           end,
-          text: `globalThis.__JSSANDBOX_RESULT__?.(${line}, (${source.slice(start, end)}))`
+          text: `globalThis.__JSSANDBOX_RESULT__?.(${line}, (${cleaned.slice(start, end)}))`
         })
       }
     }
   }
 
+  if (magicComments.length > 0) {
+    replacements.push(...buildMagicReplacements(cleaned, file, magicComments))
+  }
+
   if (replacements.length === 0) return source
 
-  let transformed = source
+  let transformed = cleaned
   replacements
-    .sort((left, right) => right.start - left.start)
+    .sort((left, right) => right.start - left.start || right.end - left.end)
     .forEach((replacement) => {
       transformed =
         transformed.slice(0, replacement.start) +
@@ -299,7 +523,7 @@ function failureResult(failure: BuildFailureResult, runtime: Runtime): CompileRe
     /react\/jsx-runtime|Could not resolve "react"|Could not resolve "react-dom"/i.test(text)
   ) {
     text +=
-      '\n\nHint: JSX needs React installed in the working directory. Run "npm install react react-dom" there, or switch to JavaScript/TypeScript.'
+      '\n\nHint: JsSandbox bundles React for JSX, but this compile could not resolve react or react-dom. If the workspace overrides React, run "npm install react react-dom" in the working directory; otherwise check that the bundled engine resources are present (run "npm run build:engine").'
   }
   if (
     runtime === 'browser' &&

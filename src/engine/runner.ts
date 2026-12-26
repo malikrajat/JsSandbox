@@ -6,7 +6,7 @@ import type { LogLevel, RunLocation } from '../shared/types'
 import { connectRunner, send as sendMessage } from './transport'
 
 type OutMessage =
-  | { type: 'console'; level: LogLevel; text: string; timestamp: number }
+  | { type: 'console'; level: LogLevel; text: string; timestamp: number; line?: number }
   | { type: 'clear' }
   | { type: 'result'; text: string; durationMs: number; line?: number }
   | { type: 'dom'; html: string }
@@ -76,7 +76,7 @@ function normalizeStack(stack: string): string {
     .slice(1)
     .filter(
       (line) =>
-        !/node:internal|out[\\/]main|runner\.js|runner\.cjs|electron(?:\.exe)?/i.test(line)
+        !/node:internal|runner\.js|runner\.cjs/i.test(line)
     )
   const userFrames = frames.filter((line) => /(?:\(|at )snippet\./.test(line))
   const selected = userFrames.length > 0 ? userFrames : frames.slice(0, 4)
@@ -136,6 +136,83 @@ function write(level: LogLevel, text: string): void {
   })
 }
 
+function tableCell(value: unknown): string {
+  if (typeof value === 'string') return `'${value}'`
+  return safeInspect(value).replace(/\s+/g, ' ')
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function renderTable(header: string[], rows: string[][]): string {
+  const widths = header.map((cell, index) =>
+    Math.max(cell.length, ...rows.map((row) => (row[index] ?? '').length))
+  )
+  const border = (left: string, middle: string, right: string) =>
+    `${left}${widths.map((width) => '─'.repeat(width + 2)).join(middle)}${right}`
+  const renderRow = (cells: string[]) =>
+    `│${cells.map((cell, index) => ` ${cell.padEnd(widths[index])} `).join('│')}│`
+  return [
+    border('┌', '┬', '┐'),
+    renderRow(header),
+    border('├', '┼', '┤'),
+    ...rows.map(renderRow),
+    border('└', '┴', '┘')
+  ].join('\n')
+}
+
+function formatTable(data: unknown, properties?: readonly string[]): string {
+  const rows: Array<{ index: string; value: unknown }> = []
+  if (Array.isArray(data)) {
+    data.forEach((value, index) => rows.push({ index: String(index), value }))
+  } else if (data instanceof Map) {
+    for (const [key, value] of data.entries()) {
+      rows.push({ index: String(key), value })
+    }
+  } else if (data !== null && typeof data === 'object') {
+    for (const [key, value] of Object.entries(data)) {
+      rows.push({ index: key, value })
+    }
+  } else {
+    return safeInspect(data)
+  }
+
+  if (rows.length === 0) return '(empty)'
+
+  const keys: string[] = []
+  for (const row of rows) {
+    if (!isRecord(row.value)) continue
+    for (const key of Object.keys(row.value)) {
+      if (!keys.includes(key)) keys.push(key)
+    }
+  }
+
+  const columns =
+    keys.length > 0
+      ? properties && properties.length > 0
+        ? [...properties]
+        : keys
+      : []
+
+  if (columns.length === 0) {
+    return renderTable(
+      ['(index)', 'Values'],
+      rows.map((row) => [row.index, tableCell(row.value)])
+    )
+  }
+
+  return renderTable(
+    ['(index)', ...columns],
+    rows.map((row) => [
+      row.index,
+      ...columns.map((column) =>
+        isRecord(row.value) && column in row.value ? tableCell(row.value[column]) : ''
+      )
+    ])
+  )
+}
+
 const patchedConsole = {
   log: (...args: unknown[]) => write('log', formatArgs(args)),
   info: (...args: unknown[]) => write('info', formatArgs(args)),
@@ -147,7 +224,8 @@ const patchedConsole = {
     write('trace', [formatArgs(args), trace].filter(Boolean).join('\n'))
   },
   dir: (value: unknown) => write('log', safeInspect(value)),
-  table: (value: unknown) => write('log', safeInspect(value)),
+  table: (value: unknown, properties?: readonly string[]) =>
+    write('log', formatTable(value, properties)),
   assert: (condition: unknown, ...args: unknown[]) => {
     if (!condition) {
       write('error', ['Assertion failed:', ...args.map((value) => safeInspect(value))].join(' '))
@@ -327,13 +405,25 @@ async function run(): Promise<void> {
   globalScope.__dirname = cwd
   globalScope.__filename = join(cwd, 'index.js')
   globalScope.__JSSANDBOX_RESULT__ = (line: unknown, value: unknown) => {
-    if (value === undefined && !showUndefined) return
+    if (value !== undefined || showUndefined) {
+      send({
+        type: 'result',
+        text: safeInspect(value),
+        durationMs: performance.now() - started,
+        line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
+      })
+    }
+    return value
+  }
+  globalScope.__JSSANDBOX_MAGIC__ = (line: unknown, value: unknown) => {
     send({
-      type: 'result',
+      type: 'console',
+      level: 'log',
       text: safeInspect(value),
-      durationMs: performance.now() - started,
+      timestamp: Date.now(),
       line: typeof line === 'number' && Number.isFinite(line) ? line : undefined
     })
+    return value
   }
   globalScope.__JSSANDBOX_REPORT_ERROR__ = (line: unknown, error: unknown) => {
     const durationMs = performance.now() - started
@@ -360,8 +450,6 @@ async function run(): Promise<void> {
     send({ type: 'finished', durationMs })
   } finally {
     hybridDom?.emit()
-    delete globalScope.__JSSANDBOX_RESULT__
-    delete globalScope.__JSSANDBOX_REPORT_ERROR__
   }
 }
 

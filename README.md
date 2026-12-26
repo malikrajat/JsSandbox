@@ -1,5 +1,7 @@
 # JsSandbox
 
+[![Sponsor JsSandbox on GitHub](https://img.shields.io/badge/Sponsor%20JsSandbox-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/malikrajat)
+
 **Version 3.0.0** — a free, open-source JavaScript playground for your desktop.
 
 JsSandbox is a from-scratch, MIT-licensed scratchpad where JavaScript, TypeScript,
@@ -34,7 +36,7 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **JavaScript, TypeScript, JSX, TSX** via esbuild.
 - **Top-level `await`** and async output that keeps streaming after the initial
   evaluation finishes.
-- **Node.js runtime** in a dedicated bundled Node.js sidecar process.
+- **Node.js runtime** in a per-run child process launched from the bundled Node.js sidecar binary.
 - **Browser runtime** in a sandboxed web view, with a live DOM/canvas preview.
 - **Browser & Node.js hybrid runtime** with Node APIs plus a DOM, and a live
   rendered DOM snapshot preview.
@@ -44,9 +46,13 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Runaway protection** with a 20-second timeout, stop, and clear controls.
 - **REPL-style results** — every top-level expression displays its value, with a line
   label, as soon as it runs.
+- **Magic comments** — end a line with `//? expression` to log that expression
+  after the line executes; a bare `//?` logs the line's expression or declared
+  variable. Works in Node.js, Browser and hybrid runs.
 - **Resilient execution** — a runtime error no longer throws away earlier output.
-  Independent top-level expressions keep running, and each error is reported on
-  its own line.
+  Top-level expression statements keep running independently, and each error is
+  reported on its own line. Throws inside other top-level statements (for example
+  variable declarations) stop the rest of the run, as in normal JavaScript.
 
 ### Packages and environment
 - **In-app npm package manager**: install and remove packages in the current
@@ -95,8 +101,10 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   xAI, Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio, vLLM and
   other OpenAI/Anthropic-compatible servers.
 - **Test connection** before you use the assistant.
-- Uses the current code as context, can generate snippets, and can replace or
-  append code into the editor.
+- Uses the current code and editor diagnostics as context, can generate
+  snippets, and can replace or append code into the editor. Every AI edit is
+  manual by default (Replace code / Append); the optional **Auto-apply edits**
+  setting is opt-in, and **Undo last edit** restores the previous code.
 - API keys are stored per provider with Windows DPAPI credential protection
   (or the operating system's secure storage elsewhere) and are used only in the
   Rust backend.
@@ -221,7 +229,7 @@ autocomplete, linting, hover information and signature hints.
 **Settings → Formatting** configures Prettier. You can enable auto-format on run
 and set print width, tab width, semicolons, single quotes, quote props, JSX
 quotes, trailing commas, bracket spacing and arrow-function parentheses. Use
-**Actions → Format Document** (or `Ctrl+Alt+F`) to format without running.
+**Actions → Format Code** (or `Alt+Shift+F`) to format without running.
 
 ### Browser runtime
 Use the runtime selector in the status bar to switch a tab between **Node.js**,
@@ -233,7 +241,7 @@ browser. Node.js built-ins such as `fs` and `path` are not available there. For
 storage compatibility, `localStorage` and `sessionStorage` fall back to an
 in-memory implementation inside the sandbox.
 
-**Browser & Node.js** runs code in the bundled Node.js sidecar with Node APIs
+**Browser & Node.js** runs code in the bundled Node.js runtime with Node APIs
 plus a happy-dom DOM. It previews the resulting DOM as a live snapshot, so it is
 ideal for scripts that need both sides but not for interactive browser apps or
 canvas rendering. Use the Browser runtime for those.
@@ -263,17 +271,22 @@ development runs may be suppressed, as can Focus Assist.
 
 The prompt offers **Update now**, **Remind me later** and **Skip this version**:
 
-- **Update now** downloads the Windows installer from the release asset,
-  verifies the transfer, opens the installer and closes JsSandbox so the installer
-  can replace the files. On other platforms the download opens in the default
-  browser.
+- **Update now** downloads the Windows installer over HTTPS, verifies its
+  published SHA-256 checksum, opens the installer and closes JsSandbox so the
+  installer can replace the files. On other platforms, or when no checksum is
+  published, the download opens in the default browser instead of running
+  automatically.
 - **Remind me later** suppresses the prompt for 24 hours.
 - **Skip this version** suppresses the prompt for that version until a newer one
   appears. A manual **Check for updates** still shows it.
 
 Publish the installer as a GitHub release asset named like
 `JsSandbox_3.0.0_x64-setup.exe`. JsSandbox detects the newest non-prerelease
-release and selects the matching asset for the current platform. The default repository is
+release and selects the matching asset for the current platform. Checksums for
+GitHub releases are taken from the asset `digest` field (when the GitHub API
+provides it) or from a checksum asset named `<asset>.sha256`,
+`<asset>.sha256sum`, `<asset>.checksum`, `<asset>.checksum.txt` or a
+`SHA256SUMS.txt`/`checksums.txt` manifest. The default repository is
 read from `package.json` (`malikrajat/JSandbox` in this build) and can be
 overridden without rebuilding:
 
@@ -289,10 +302,17 @@ in **Settings → Advanced**. The feed is a small JSON file:
 {
   "version": "3.0.0",
   "url": "https://example.com/jssandbox/JsSandbox_3.0.0_x64-setup.exe",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "notes": "What changed in this release.",
   "publishedAt": "2026-12-04"
 }
 ```
+
+The `sha256` value is the 64-character hex digest of the installer (`checksum`
+is accepted as an alias). Automatic installation on Windows is offered only when
+the installer URL is HTTPS and a checksum is present. Feed, download and release
+URLs must be HTTPS; setting the explicit `JSSANDBOX_ALLOW_INSECURE_UPDATES=1`
+override allows plain HTTP for local testing only (never use it in production).
 
 See [`docs/update-feed.example.json`](docs/update-feed.example.json). Host it on
 any HTTPS endpoint and set the URL in **Settings → Advanced**.
@@ -330,11 +350,28 @@ renderer after saving; requests are made from the Tauri Rust backend.
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl` / `Cmd` + `Enter` | Run the current tab |
+| `Ctrl` / `Cmd` + `R` | Run the current tab |
+| `Ctrl` / `Cmd` + `Shift` + `R` | Stop the running snippet |
+| `Ctrl` / `Cmd` + `Shift` + `K` | Clear output and stop the current run |
 | `Ctrl` / `Cmd` + `T` | New tab |
+| `Ctrl` / `Cmd` + `Shift` + `T` | Reopen the last closed tab |
+| `Ctrl` / `Cmd` + `O` | Open a file |
+| `Ctrl` / `Cmd` + `S` | Save the current tab |
+| `Ctrl` / `Cmd` + `Shift` + `S` | Save the current tab as a new file |
+| `Ctrl` / `Cmd` + `W` | Close the current tab |
 | `Ctrl` / `Cmd` + `I` | Open NPM packages |
+| `Ctrl` / `Cmd` + `B` | Open the snippet library |
 | `Ctrl` / `Cmd` + `,` | Open settings |
-| `Ctrl` / `Cmd` + `Alt` + `F` | Format the current tab |
-| `Ctrl` / `Cmd` + `A` | Select all |
+| `Alt` + `Shift` + `F` | Format the current tab |
+| `Ctrl` / `Cmd` + `Alt` + `F` | Find and replace in the editor |
+| `Ctrl` / `Cmd` + `F` | Find in the editor |
+| `Ctrl` / `Cmd` + `/` | Toggle line comment |
+| `Ctrl` / `Cmd` + `Alt` + `/` | Toggle block comment |
+| `Ctrl` / `Cmd` + `Alt` + `Shift` + `/` | Toggle a `//?` magic comment on the selected lines |
+| `Ctrl` / `Cmd` + `0` | Reset editor font size |
+| `Ctrl` / `Cmd` + `=` / `-` | Increase / decrease editor font size |
+| `Ctrl` / `Cmd` + `M` | Minimize the window |
+| `F11` | Toggle full screen |
 | `Esc` | Close a modal or the AI drawer |
 | Drag dividers | Resize editor/output and console/preview |
 | Double-click a divider | Reset its split |
@@ -342,13 +379,17 @@ renderer after saving; requests are made from the Tauri Rust backend.
 ## How it works
 
 1. The renderer sends code and settings over narrow Tauri commands and events.
-2. The Rust backend instruments top-level expressions for REPL-style results
-   through the bundled Node.js compiler and bundles the snippet with esbuild
-   (ESM, inline source maps). Runtime errors are isolated per top-level
-   expression so later statements can keep running.
+2. The Rust backend instruments top-level expression statements for
+   REPL-style results through the bundled Node.js compiler and bundles the
+   snippet with esbuild (ESM, inline source maps). Runtime errors in top-level
+   expression statements (and console calls) are isolated so later independent
+   expression statements can keep running; other top-level statements such as
+   variable declarations are not isolated.
 3. **Node.js** code is written to a temporary `.mjs` file and executed by a
-   dedicated Node.js sidecar process. Console output, results, and errors
-   stream back over a loopback channel and Tauri events.
+   per-run Node.js child process launched from the bundled Node.js sidecar.
+   Console output, results, and errors stream back over a loopback channel and
+   Tauri events. The process is stopped 60 seconds after the snippet reports
+   completion (unless it exits sooner).
 4. **Browser** code is compiled for the browser and imported by a sandboxed
    iframe. The iframe relays console output and results over `postMessage`.
 5. **npm** operations run through the local Node.js/npm installation and stream
@@ -360,10 +401,27 @@ renderer after saving; requests are made from the Tauri Rust backend.
 is a local development tool, not a security sandbox for hostile code. Only run
 code you trust.
 
-Browser snippets run in a sandboxed iframe with no Node.js access. The Tauri
-renderer has no Node.js integration and exposes only the commands listed in the
-`src-tauri/capabilities` configuration. Package installation scripts are opt-in.
-AI keys use Windows DPAPI or the operating system's secure storage.
+Browser snippets run in a sandboxed iframe with no Node.js access (`sandbox`
+without `allow-same-origin`). Its preview document uses a permissive CSP
+(`connect-src *`, `script-src` with `unsafe-eval`) intentionally for a browser
+playground, so browser snippets can make network requests and evaluate code
+inside the sandbox only. The Tauri renderer has no Node.js integration; core and
+plugin permissions are scoped in `src-tauri/capabilities`, and only the Rust
+commands registered in `src-tauri/src/lib.rs` are exposed. The main window CSP
+is enforced by Tauri from `src-tauri/tauri.conf.json` (`app.security.csp` and
+`devCsp`), with a matching narrow policy in the `src/renderer/index.html` meta
+tag for Vite development; `connect-src` is limited to the app itself and Tauri
+IPC (plus the local Vite HMR socket in development). The browser-preview
+`webview.html` response keeps its separate permissive sandbox policy. Installer
+downloads require HTTPS and a published SHA-256 checksum before JsSandbox will
+run them. Build-time Node.js downloads are verified against nodejs.org's
+`SHASUMS256.txt` before extraction. Package installation scripts are opt-in. AI
+keys use Windows DPAPI or the operating system's secure storage; if secure
+storage is unavailable the key is saved in the local `secrets.json` app-data
+file (user-only permissions on Unix) as documented in the AI settings panel, or
+set `JSSANDBOX_REQUIRE_SECURE_SECRETS=1` to disable the plaintext fallback and
+fail closed. AI requests send the current code and diagnostics you include to
+your selected provider.
 
 ## Development
 
@@ -390,8 +448,12 @@ npm run dist
 ```
 
 The `scripts/check-*.mjs` files are end-to-end checks for tabs, packages,
-browser preview, AI, themes, and the packaged app. They drive the real Tauri
-window through the WebView2 debugging protocol.
+browser preview, AI, themes, and the packaged app. On Windows they drive the
+real Tauri window through the WebView2 debugging protocol; Linux and macOS are
+not covered by these checks. They expect a built debug/release executable and
+the generated engine/Node resources, so run `npm run bootstrap` and
+`npm run build:debug` (or `npm run build`) first. Only `smoke` is wired into
+`package.json`; individual checks are run directly with `node scripts/check-*.mjs`.
 
 ## Migrating from 2.x
 
@@ -404,7 +466,8 @@ window through the WebView2 debugging protocol.
 - The in-app update flow, GitHub/JSON feeds, update prompt, native notifications,
   DPAPI-backed AI keys and file dialogs are preserved. The updater is
   implemented in the Rust backend so existing unsigned NSIS releases and custom
-  JSON feeds continue to work without a Tauri signing key.
+  JSON feeds continue to work without a Tauri signing key, while verifying
+  HTTPS downloads and published SHA-256 checksums.
 - Tauri uses the operating system webview (WebView2 on Windows, WebKit on macOS
   and Linux) instead of shipping Chromium. Rendering is the same Chromium engine
   on Windows; macOS and Linux use the system WebKit engine.
@@ -412,7 +475,11 @@ window through the WebView2 debugging protocol.
   localStorage profile (`%APPDATA%\JsSandbox\Local Storage\leveldb` on Windows)
   into the Tauri webview before the interface starts. The DPAPI secrets file in
   `%APPDATA%\JsSandbox\secrets.json` is read by 3.x when present. The import is
-  best-effort and leaves existing 3.x data untouched.
+  best-effort and leaves existing 3.x data untouched. If 3.x settings already
+  exist, migration is skipped and treated as settled permanently. Completion is
+  recorded by `.electron-migration-v1` in the app-data folder and
+  `jssandbox:migrated-electron-v1` in the webview localStorage, so clearing
+  storage later will not re-import legacy data.
 
 ## Limitations and next steps
 
@@ -423,9 +490,30 @@ window through the WebView2 debugging protocol.
   interactive Chromium view. Use the Browser runtime for interaction, canvas
   and WebGL.
 - A syntax or other compile error still prevents execution because no valid
-  program can be produced. Runtime errors are isolated per top-level
-  expression: earlier results stay visible, later independent expressions
-  continue, and the error is marked on the line that threw.
+  program can be produced. Runtime errors in top-level expression statements
+  (and console calls) are isolated: earlier results stay visible, later
+  independent expression statements continue, and the error is marked on the
+  line that threw. Other top-level statements, including variable, function and
+  class declarations and loops, are not isolated and stop the run on throw.
+- Node.js output from async timers, promises or streams can keep streaming for
+  up to 60 seconds after the snippet finishes; the runner process is then
+  stopped. Browser previews stay alive until the next run instead.
+- Magic comments (`//?`) evaluate after the statement containing the line
+  finishes; in a multiline statement there is no intermediate log point.
+- Package type resolution supports root `exports` and exact `./subpath` entries
+  with `types`/`import`/`require`/`node`/`browser`/`default` conditions.
+  Wildcard subpath export patterns are not resolved.
+- The in-app npm `.npmrc` is written to a temporary `--userconfig` file, so
+  relative paths inside it (for example `cafile`) resolve against that temp
+  directory; use absolute paths.
+- Automatic update downloads require HTTPS and Windows auto-installation
+  verifies a published SHA-256 checksum before launch; HTTPS-to-HTTP redirects
+  are refused, and releases without a checksum open the download in your browser
+  instead. Checksums are not code signatures, so trust still depends on the
+  HTTPS release or feed source. Custom update feeds and `JSSANDBOX_UPDATE_FEED`
+  must use HTTPS; the explicit `JSSANDBOX_ALLOW_INSECURE_UPDATES=1` override
+  allows plain HTTP for local testing only. GitHub release checksums can come
+  from the asset `digest` field or a published checksum asset/manifest.
 - Automatic update checks use GitHub Releases for the repository in
   `package.json` (or `JSSANDBOX_UPDATE_REPO`), with an optional custom JSON feed via
   `JSSANDBOX_UPDATE_FEED` or **Settings → Advanced**. GitHub's unauthenticated API
@@ -436,24 +524,23 @@ window through the WebView2 debugging protocol.
 - AI responses are non-streaming.
 - The UI is optimized for Windows; the Tauri configuration also targets macOS
   and Linux. The operating system webview can differ slightly between those
-  platforms.
+  platforms, and the automated E2E checks cover Windows only.
 
-## Author
+## Sponsor
 
-JsSandbox is designed and built by **Rajat Malik**, a senior lead software engineer
-and frontend architect. The app includes a **Developer & hire** section for
-recruiters, project managers and teams looking for senior frontend leadership.
+[![Sponsor JsSandbox on GitHub](https://img.shields.io/badge/Sponsor%20JsSandbox-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/malikrajat)
 
-- [rajatmalik.dev](https://rajatmalik.dev/)
-- [contact@rajatmalik.dev](mailto:contact@rajatmalik.dev)
-- [LinkedIn](https://www.linkedin.com/in/errajatmalik/)
-- [GitHub](https://github.com/malikrajat)
+JsSandbox is free and MIT-licensed. If it helps you or your company, please consider sponsoring development on GitHub Sponsors: **https://github.com/sponsors/malikrajat**.
+
+The same Sponsor button is built into the software itself — in the title bar, under **Help → Sponsor JsSandbox on GitHub**, and on the **About JsSandbox** page — so you can support the project without leaving the app. You can also help at no cost by starring the repository, sharing JsSandbox with a teammate, reporting bugs, or contributing documentation and fixes. Thank you for being part of this journey.
+
+GitHub also shows a Sponsor button on the repository thanks to [`.github/FUNDING.yml`](.github/FUNDING.yml).
+
+![Sponsor card in the About JsSandbox dialog](docs/sponsor.png)
 
 ## License
 
 MIT © 2025–2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE).
-
-
 
 ## Other Libraries
 
@@ -470,7 +557,7 @@ MIT © 2025–2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE
 | **@codewithrajat/rm-ng-typeahead** | Angular autocomplete/typeahead component with search suggestions and keyboard navigation        | [![npm](https://img.shields.io/npm/v/@codewithrajat/rm-ng-typeahead.svg)](https://www.npmjs.com/package/@codewithrajat/rm-ng-typeahead) |
 | **@codewithrajat/rm-ng-editor**    | Rich text editor component for Angular applications with customizable toolbar support           | [![npm](https://img.shields.io/npm/v/@codewithrajat/rm-ng-editor.svg)](https://www.npmjs.com/package/@codewithrajat/rm-ng-editor) |
 | **@codewithrajat/universal-document-viewer**    | Rich text editor component for Angular applications with customizable toolbar support           | [![npm](https://img.shields.io/npm/v/@codewithrajat/universal-document-viewer.svg)](https://www.npmjs.com/package/@codewithrajat/universal-document-viewer) |
-| **@codewithrajat/universal-player** | Framework-agnostic universal media player for video, audio, images and embeds. One headless TypeScript core, one `<universal-player>` web component and adapters for React, Vue, Angular, Svelte 4 and Svelte 5. Automatic engine selection across native, HLS, DASH, YouTube, Vimeo, generic embed and chunked playback. **Zero runtime dependencies, tree-shakeable, ESM-only** — built-in captions, quality, chapters, playlists, surveys, theming, i18n, keyboard shortcuts and WCAG 2.2 AA-oriented markup. |  [![npm](https://img.shields.io/badge/npm-0.0.1-blue?logo=npm)](https://www.npmjs.com/package/@codewithrajat/universal-player) |
+| **@codewithrajat/universal-player** | Framework-agnostic universal media player for video, audio, images and embeds. One headless TypeScript core, one `<universal-player>` web component and adapters for React, Vue, Angular, Svelte 4 and Svelte 5. Automatic engine selection across native, HLS, DASH, YouTube, Vimeo, generic embed and chunked playback. **Zero runtime dependencies, tree-shakeable, ESM-only** — built-in captions, quality, chapters, playlists, surveys, theming, i18n, keyboard shortcuts and WCAG 2.2 AA-oriented markup. |  [![npm](https://img.shields.io/badge/npm-1.0.0-blue?logo=npm)](https://www.npmjs.com/package/@codewithrajat/universal-player) |
 
 ---
 
@@ -531,7 +618,10 @@ MIT © 2025–2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE
 | **deepwork**  | Cross-platform productivity application for focus sessions and deep work tracking | [![Website](https://img.shields.io/badge/Website-deepwork.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://deepwork.rajatmalik.dev/) [![Web App](https://img.shields.io/badge/Web_App-app.deepwork.rajatmalik.dev-success?logo=googlechrome&logoColor=white)](https://app.deepwork.rajatmalik.dev/) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/deepwork/releases) |
 | **JsSandbox** | Free, open-source desktop JavaScript playground that runs your code as you type. Node.js, sandboxed browser and hybrid runtimes, TypeScript/JSX, in-app npm and optional bring-your-own-key AI. No account, no telemetry. | [![Website](https://img.shields.io/badge/Website-jsandbox.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://jsandbox.rajatmalik.dev/) [![Download](https://img.shields.io/badge/Download-Windows-success?logo=windows&logoColor=white)](https://jsandbox.rajatmalik.dev/download.html) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/JsSandbox) |
 | **Snapleaf** | Local-first screenshot studio for Windows 10/11. Press PrtSc, capture a rectangle, circle or freehand lasso, annotate inline or in a full studio editor, then copy, save or share via a local QR link. No account, no telemetry, MIT licensed. | [![Website](https://img.shields.io/badge/Website-snapleaf.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://snapleaf.rajatmalik.dev/) [![Download](https://img.shields.io/badge/Download-Windows_x64-success?logo=windows&logoColor=white)](https://github.com/malikrajat/snapleaf/releases/latest) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/snapleaf) |
+| **AtlasGit** | Free, open-source, local-first visual Git workbench built with Rust, Tauri 2 and React 19. Multi-lane history map, three-pane Conflict Studio, interactive rebase, Gitflow and optional bring-your-own-key AI. No account needed. Windows and Linux, MIT licensed. | [![Website](https://img.shields.io/badge/Website-atlasgit.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://atlasgit.rajatmalik.dev/) [![Download](https://img.shields.io/badge/Download-Windows_%7C_Linux-success?logo=github&logoColor=white)](https://github.com/malikrajat/atlasgit/releases/latest) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/atlasgit) |
+| **Kestrel** | Swift, lightweight file manager for Windows 11 and Linux, pairing File Explorer’s file-management power with Finder-style browsing. Seven views, tabs, Quick Look, tags, Smart Folders and fast indexed search. | [![Website](https://img.shields.io/badge/Website-kestrel.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://kestrel.rajatmalik.dev/) [![Download](https://img.shields.io/badge/Download-Windows_%7C_Linux-success?logo=github&logoColor=white)](https://github.com/malikrajat/kestrel/releases/latest) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/kestrel) |
 | **HabitPilot** | Local-first health and habit tracking with consent-gated AI — Tauri v2 desktop app + React/PWA, on-device webcam chew counting, deterministic analytics, and a Fastify AI gateway | [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/HabitPilot-main/releases) |
+
 ---
 
 ### Device Detection
@@ -590,8 +680,11 @@ MIT © 2025–2026 Rajat Malik and JsSandbox contributors. See [LICENSE](LICENSE
 | **checkrolefit.rajatmalik.dev** | **Role Fit Analyzer** — privacy-first, frontend-only web app that scores a resume against one job posting (0–100, with matched, partial and missing requirements) and builds a truthful, job-specific LaTeX PDF in the browser. No account, no upload server. | [![Website](https://img.shields.io/badge/Website-checkrolefit.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://checkrolefit.rajatmalik.dev/) |
 | **jsandbox.rajatmalik.dev** | **JsSandbox** — free, open-source desktop JavaScript playground that runs your code as you type, with a download page for the Windows installer. | [![Website](https://img.shields.io/badge/Website-jsandbox.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://jsandbox.rajatmalik.dev/) |
 | **snapleaf.rajatmalik.dev** | **Snapleaf** — free, local-first screenshot studio for Windows 10/11 with inline and studio annotation, auto-numbered steps, pixelate redaction and QR sharing. No account, no telemetry, MIT licensed. | [![Website](https://img.shields.io/badge/Website-snapleaf.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://snapleaf.rajatmalik.dev/) |
+| **atlasgit.rajatmalik.dev** | **AtlasGit** — official site with downloads and documentation for the local-first visual Git workbench, with an interactive Conflict Studio demo and real app screenshots. Static HTML, CSS and vanilla JavaScript. | [![Website](https://img.shields.io/badge/Website-atlasgit.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://atlasgit.rajatmalik.dev/) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/atlasgit-web) |
+| **kestrel.rajatmalik.dev** | **Kestrel** — product site for the private, offline file manager for Windows 11 and Linux, showing its seven views, Finder-style flow, power tools and performance figures. | [![Website](https://img.shields.io/badge/Website-kestrel.rajatmalik.dev-blue?logo=googlechrome&logoColor=white)](https://kestrel.rajatmalik.dev/) [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/malikrajat/kestrel-web) |
 
 ---
+
 
 ### All Packages
 
@@ -605,10 +698,14 @@ Browse all my packages:
 
 ## Author
 
+JsSandbox is designed and built by **Rajat Malik**, a senior lead software engineer
+and frontend architect. The app includes a **Developer & hire** section for
+recruiters, project managers and teams looking for senior frontend leadership.
+
 **Rajat Malik**
 
-Full-Stack Developer and Frontend Architect at Siemens with 14+ years building scalable enterprise platforms, specializing in micro-frontends, AI-native development, React, and Angular.
-Author of 15+ open-source libraries and 100+ technical articles, driving innovation through developer-friendly tools, performance optimization, and AI-assisted workflows.
+Full-Stack Developer and Frontend Architect at Siemens with 15+ years building scalable enterprise platforms, specializing in micro-frontends, AI-native development, React, and Angular.
+Author of 30+ open-source libraries and 150+ technical articles, driving innovation through developer-friendly tools, performance optimization, and AI-assisted workflows.
 
 ### GET IN TOUCH
 
@@ -632,11 +729,6 @@ Author of 15+ open-source libraries and 100+ technical articles, driving innovat
 - Hashnode:   [rajatmalik](https://hashnode.com/@codeswithrajat)
 
 ---
-
-<p align="center">
-  Made with care and love by <a href="https://rajatmalik.dev">Rajat Malik</a> for the JavaScript community
-</p>
-
 
 <p align="center">
   Made with dedication by <a href="https://rajatmalik.dev">Rajat Malik</a>

@@ -29,6 +29,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "check:versions": "node scripts/check-versions.mjs",
+    "check:instrumentation": "node scripts/check-compiler-instrumentation.mjs",
     "typecheck": "npm run check:versions && npm run typecheck:node && npm run typecheck:web",
     "smoke": "npm run build:debug && node scripts/smoke.mjs",
     "make:icon": "node scripts/make-icon.mjs && tauri icon build/icon.png",

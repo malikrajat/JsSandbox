@@ -1,6 +1,7 @@
 import { BookmarkIcon, InfoIcon, PackageIcon, PlusIcon, SettingsIcon } from './icons'
 
 interface ActivityBarProps {
+  isMac: boolean
   onNewTab: () => void
   onSnippets: () => void
   onPackages: () => void
@@ -9,6 +10,7 @@ interface ActivityBarProps {
 }
 
 export function ActivityBar({
+  isMac,
   onNewTab,
   onSnippets,
   onPackages,
@@ -22,7 +24,7 @@ export function ActivityBar({
           type="button"
           className="activity-button"
           onClick={onNewTab}
-          title="New snippet (Ctrl+T)"
+          title={isMac ? 'New snippet (⌘T)' : 'New snippet (Ctrl+T)'}
           aria-label="New snippet"
         >
           <PlusIcon />
@@ -40,7 +42,7 @@ export function ActivityBar({
           type="button"
           className="activity-button"
           onClick={onPackages}
-          title="NPM Packages (Ctrl+I)"
+          title={isMac ? 'NPM Packages (⌘I)' : 'NPM Packages (Ctrl+I)'}
           aria-label="NPM Packages"
         >
           <PackageIcon />

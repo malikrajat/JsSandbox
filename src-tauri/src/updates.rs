@@ -5,6 +5,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use regex::Regex;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 use tokio::io::AsyncWriteExt;
@@ -20,6 +21,9 @@ const DEFAULT_GITHUB_API: &str = "https://api.github.com";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_DOWNLOAD_BYTES: u64 = 600 * 1024 * 1024;
+const MAX_CHECKSUM_BYTES: usize = 256 * 1024;
+const MAX_CHECKSUM_ASSETS: usize = 4;
+const ALLOW_INSECURE_UPDATES_ENV: &str = "JSSANDBOX_ALLOW_INSECURE_UPDATES";
 
 fn repository_patterns() -> &'static Vec<Regex> {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
@@ -64,10 +68,128 @@ fn safe_http_url(value: &str) -> Option<String> {
     }
 }
 
+fn env_flag(name: &str) -> bool {
+    std::env::var(name)
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn allow_insecure_updates() -> bool {
+    env_flag(ALLOW_INSECURE_UPDATES_ENV)
+}
+
+fn is_secure_update_url_with(value: &str, allow_insecure: bool) -> bool {
+    let Ok(url) = url::Url::parse(value.trim()) else {
+        return false;
+    };
+    if url.host_str().is_none() {
+        return false;
+    }
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_insecure,
+        _ => false,
+    }
+}
+
+fn is_secure_update_url(value: &str) -> bool {
+    is_secure_update_url_with(value, allow_insecure_updates())
+}
+
+fn safe_update_url(value: &str) -> Option<String> {
+    let candidate = safe_http_url(value)?;
+    if is_secure_update_url(&candidate) {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+fn normalize_sha256(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_matches('"').trim();
+    let body = match trimmed.get(..7) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("sha256:") => &trimmed[7..],
+        _ => trimmed,
+    }
+    .trim();
+    if body.len() == 64 && body.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Some(body.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn digest_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    output
+}
+
+fn checksum_from_text(text: &str, file_name: Option<&str>) -> Option<String> {
+    if file_name.is_none() {
+        if let Some(direct) = normalize_sha256(text) {
+            return Some(direct);
+        }
+    }
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(open) = line.find('(') {
+            if let Some(close) = line[open + 1..].find(')') {
+                let name = &line[open + 1..open + 1 + close];
+                let tail = line[open + 1 + close + 1..].trim();
+                let tail = tail.strip_prefix('=').map(str::trim).unwrap_or(tail);
+                if let Some(hash) = normalize_sha256(tail) {
+                    match file_name {
+                        Some(expected_name)
+                            if name == expected_name
+                                || name.ends_with(&format!("/{expected_name}")) =>
+                        {
+                            return Some(hash);
+                        }
+                        None => return Some(hash),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut parts = line.split_whitespace();
+        let Some(first) = parts.next() else {
+            continue;
+        };
+        let Some(hash) = normalize_sha256(first) else {
+            continue;
+        };
+        let rest = parts.collect::<Vec<_>>().join(" ");
+        let name = rest.trim_start_matches('*').trim();
+        match file_name {
+            Some(expected_name)
+                if name == expected_name || name.ends_with(&format!("/{expected_name}")) =>
+            {
+                return Some(hash);
+            }
+            Some(_) => {}
+            None => return Some(hash),
+        }
+    }
+    None
+}
+
 fn github_api_base() -> String {
     std::env::var("JSSANDBOX_GITHUB_API_URL")
         .ok()
-        .and_then(|value| safe_http_url(&value))
+        .and_then(|value| safe_update_url(&value))
         .unwrap_or_else(|| DEFAULT_GITHUB_API.to_string())
         .trim_end_matches('/')
         .to_string()
@@ -219,7 +341,12 @@ fn platform_asset_patterns() -> Vec<Regex> {
     } else if cfg!(target_os = "macos") {
         vec![r"(?i)\.dmg$", r"(?i)\.zip$"]
     } else {
-        vec![r"(?i)\.appimage$", r"(?i)\.deb$", r"(?i)\.tar\.gz$"]
+        vec![
+            r"(?i)\.appimage$",
+            r"(?i)\.deb$",
+            r"(?i)\.rpm$",
+            r"(?i)\.tar\.gz$",
+        ]
     };
     patterns
         .into_iter()
@@ -237,19 +364,152 @@ fn is_windows_installer(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn select_asset(assets: Option<&Value>) -> Option<(String, String)> {
+#[derive(Debug, Clone)]
+struct SelectedAsset {
+    name: String,
+    url: String,
+    digest: Option<String>,
+}
+
+fn select_asset(assets: Option<&Value>) -> Option<SelectedAsset> {
     let assets = assets?.as_array()?;
     let usable = assets
         .iter()
         .filter_map(|asset| {
             let name = asset.get("name")?.as_str()?.to_string();
-            let url = asset.get("browser_download_url")?.as_str()?;
-            Some((name, safe_http_url(url)?))
+            let url = asset
+                .get("browser_download_url")?
+                .as_str()
+                .and_then(safe_update_url)?;
+            let digest = asset
+                .get("digest")
+                .and_then(Value::as_str)
+                .and_then(normalize_sha256);
+            Some(SelectedAsset { name, url, digest })
         })
         .collect::<Vec<_>>();
     for pattern in platform_asset_patterns() {
-        if let Some(found) = usable.iter().find(|(name, _)| pattern.is_match(name)) {
+        if let Some(found) = usable.iter().find(|asset| pattern.is_match(&asset.name)) {
             return Some(found.clone());
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone)]
+struct ChecksumSource {
+    url: String,
+    companion: bool,
+}
+
+fn checksum_sources(assets: &[Value], asset_name: &str) -> Vec<ChecksumSource> {
+    let lower_name = asset_name.to_ascii_lowercase();
+    let companion_names = [
+        format!("{lower_name}.sha256"),
+        format!("{lower_name}.sha256sum"),
+        format!("{lower_name}.sha256.txt"),
+        format!("{lower_name}.checksum"),
+        format!("{lower_name}.checksum.txt"),
+    ];
+    let manifest_names = [
+        "shasums256.txt",
+        "sha256sums",
+        "sha256sums.txt",
+        "checksums.txt",
+        "checksums.sha256",
+        "checksum.txt",
+    ];
+    let mut companions = Vec::new();
+    let mut manifests = Vec::new();
+    for asset in assets {
+        let Some(name) = asset.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(url) = asset
+            .get("browser_download_url")
+            .and_then(Value::as_str)
+            .and_then(safe_update_url)
+        else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if companion_names.iter().any(|candidate| lower == *candidate) {
+            companions.push(ChecksumSource {
+                url,
+                companion: true,
+            });
+        } else if manifest_names.iter().any(|candidate| lower == *candidate) {
+            manifests.push(ChecksumSource {
+                url,
+                companion: false,
+            });
+        }
+    }
+    companions.extend(manifests);
+    companions
+}
+
+async fn fetch_checksum_text(state: &AppState, url: &str) -> Option<String> {
+    let mut request = state.http.get(url).timeout(CHECK_TIMEOUT).header(
+        "user-agent",
+        format!("JsSandbox/{}", state.paths.app_version),
+    );
+    let is_github_host = url::Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_string))
+        .is_some_and(|host| matches!(host.as_str(), "github.com" | "api.github.com"));
+    if is_github_host {
+        if let Ok(token) = std::env::var("JSSANDBOX_GITHUB_TOKEN") {
+            let token = token.trim();
+            if !token.is_empty() {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+        }
+    }
+    let response = request.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_CHECKSUM_BYTES as u64)
+    {
+        return None;
+    }
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if bytes.len() + chunk.len() > MAX_CHECKSUM_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+async fn resolve_github_checksum(
+    state: &AppState,
+    assets: &[Value],
+    selected: &SelectedAsset,
+) -> Option<String> {
+    if let Some(digest) = &selected.digest {
+        return Some(digest.clone());
+    }
+    for source in checksum_sources(assets, &selected.name)
+        .into_iter()
+        .take(MAX_CHECKSUM_ASSETS)
+    {
+        let Some(text) = fetch_checksum_text(state, &source.url).await else {
+            continue;
+        };
+        let target = if source.companion {
+            None
+        } else {
+            Some(selected.name.as_str())
+        };
+        if let Some(hash) = checksum_from_text(&text, target) {
+            return Some(hash);
         }
     }
     None
@@ -277,6 +537,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
                 notes: None,
                 published_at: None,
                 auto_install: None,
+                sha256: None,
                 message: error.to_string(),
             }
         }
@@ -294,6 +555,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: format!("No published releases were found for {repository} yet."),
         };
     }
@@ -326,6 +588,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: format!(
                 "GitHub's release service rate-limited the check. Try again after {retry}."
             ),
@@ -343,6 +606,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: format!(
                 "GitHub releases returned HTTP {}.",
                 response.status().as_u16()
@@ -364,6 +628,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
                 notes: None,
                 published_at: None,
                 auto_install: None,
+                sha256: None,
                 message: error.to_string(),
             }
         }
@@ -395,19 +660,36 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: "The latest GitHub release does not contain a version tag.".to_string(),
         };
     }
 
     let newer = compare_versions(&latest_version, &current_version) > 0;
+    let assets = release.get("assets").and_then(Value::as_array);
     let asset = select_asset(release.get("assets"));
+    let sha256 = if newer {
+        match &asset {
+            Some(selected) => {
+                resolve_github_checksum(
+                    state,
+                    assets.map(|list| list.as_slice()).unwrap_or(&[]),
+                    selected,
+                )
+                .await
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
     let release_url = release
         .get("html_url")
         .and_then(Value::as_str)
-        .and_then(safe_http_url);
+        .and_then(safe_update_url);
     let download_url = asset
         .as_ref()
-        .map(|(_, url)| url.clone())
+        .map(|selected| selected.url.clone())
         .or_else(|| release_url.clone());
     let published_at = format_published_at(release.get("published_at"))
         .or_else(|| format_published_at(release.get("created_at")));
@@ -424,9 +706,10 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
         auto_install: Some(
             asset
                 .as_ref()
-                .map(|(_, url)| is_windows_installer(url))
+                .map(|selected| is_windows_installer(&selected.url) && sha256.is_some())
                 .unwrap_or(false),
         ),
+        sha256,
         message: if newer {
             format!("JsSandbox {latest_version} is available to download from GitHub Releases.")
         } else {
@@ -438,7 +721,7 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
 
 async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
     let current_version = state.paths.app_version.clone();
-    let Some(feed) = safe_http_url(feed) else {
+    let Some(feed) = safe_update_url(feed) else {
         return UpdateCheckResult {
             configured: true,
             source: Some("feed".to_string()),
@@ -450,7 +733,8 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
             notes: None,
             published_at: None,
             auto_install: None,
-            message: "The update feed must be an http:// or https:// URL.".to_string(),
+            sha256: None,
+            message: "The update feed must be a valid HTTPS URL.".to_string(),
         };
     };
 
@@ -476,6 +760,7 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
                 notes: None,
                 published_at: None,
                 auto_install: None,
+                sha256: None,
                 message: error.to_string(),
             }
         }
@@ -493,6 +778,7 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: format!("Update feed returned HTTP {}.", response.status().as_u16()),
         };
     }
@@ -511,6 +797,7 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
                 notes: None,
                 published_at: None,
                 auto_install: None,
+                sha256: None,
                 message: error.to_string(),
             }
         }
@@ -532,6 +819,7 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
             notes: None,
             published_at: None,
             auto_install: None,
+            sha256: None,
             message: "The update feed does not contain a version.".to_string(),
         };
     };
@@ -545,16 +833,21 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
         .take(64)
         .collect::<String>();
     let newer = compare_versions(&latest_version, &current_version) > 0;
+    let sha256 = payload
+        .get("sha256")
+        .or_else(|| payload.get("checksum"))
+        .and_then(Value::as_str)
+        .and_then(normalize_sha256);
     let release_url = payload
         .get("releaseUrl")
         .or_else(|| payload.get("html_url"))
         .and_then(Value::as_str)
-        .and_then(safe_http_url);
+        .and_then(safe_update_url);
     let download_url = payload
         .get("url")
         .or_else(|| payload.get("downloadUrl"))
         .and_then(Value::as_str)
-        .and_then(safe_http_url)
+        .and_then(safe_update_url)
         .or_else(|| release_url.clone());
 
     UpdateCheckResult {
@@ -569,9 +862,10 @@ async fn check_json_feed(state: &AppState, feed: &str) -> UpdateCheckResult {
         auto_install: Some(
             download_url
                 .as_deref()
-                .map(is_windows_installer)
+                .map(|url| is_windows_installer(url) && sha256.is_some())
                 .unwrap_or(false),
         ),
+        sha256,
         message: if newer {
             format!("JsSandbox {latest_version} is available to download.")
         } else {
@@ -621,6 +915,7 @@ pub async fn check_for_updates(
         notes: None,
         published_at: None,
         auto_install: None,
+        sha256: None,
         message: "No update source is configured for this build.".to_string(),
     }
 }
@@ -653,6 +948,9 @@ pub async fn download_update(
     let Some(url) = safe_http_url(&request.url) else {
         return Err("The update download URL is not valid.".to_string());
     };
+    if !is_secure_update_url(&url) {
+        return Err("Update downloads require an HTTPS URL.".to_string());
+    }
 
     if !is_windows_installer(&url) {
         app.opener()
@@ -664,6 +962,15 @@ pub async fn download_update(
             opened_externally: Some(true),
         });
     }
+
+    let expected_sha256 = request
+        .sha256
+        .as_deref()
+        .and_then(normalize_sha256)
+        .ok_or_else(|| {
+            "This update does not include a valid SHA-256 checksum, so the installer cannot be verified."
+                .to_string()
+        })?;
 
     let response = state
         .http
@@ -716,6 +1023,7 @@ pub async fn download_update(
     let mut file = tokio::fs::File::create(&file_path)
         .await
         .map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
     let mut received: u64 = 0;
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -728,6 +1036,7 @@ pub async fn download_update(
                 "The update installer is larger than the allowed download limit.".to_string(),
             );
         }
+        hasher.update(&chunk);
         file.write_all(&chunk)
             .await
             .map_err(|error| error.to_string())?;
@@ -753,6 +1062,15 @@ pub async fn download_update(
     if declared_size > 0 && received != declared_size {
         let _ = tokio::fs::remove_file(&file_path).await;
         return Err("The update download was incomplete. Try again.".to_string());
+    }
+
+    let actual_sha256 = digest_hex(&hasher.finalize());
+    if actual_sha256 != expected_sha256 {
+        let _ = tokio::fs::remove_file(&file_path).await;
+        return Err(
+            "The update installer failed SHA-256 verification. The download may be corrupted or tampered with."
+                .to_string(),
+        );
     }
 
     app.opener()
@@ -837,5 +1155,140 @@ pub fn show_update_notification(
             .body(body)
             .show()
             .is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        checksum_from_text, checksum_sources, digest_hex, is_secure_update_url_with,
+        normalize_sha256, select_asset,
+    };
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    const HASH_A: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const HASH_B: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    #[test]
+    fn normalizes_sha256_values() {
+        assert_eq!(normalize_sha256(HASH_A).as_deref(), Some(HASH_A));
+        assert_eq!(
+            normalize_sha256(&format!("sha256:{}", HASH_A.to_uppercase())).as_deref(),
+            Some(HASH_A)
+        );
+        assert_eq!(
+            normalize_sha256(&format!("  SHA256:{}  ", HASH_B)).as_deref(),
+            Some(HASH_B)
+        );
+        assert_eq!(normalize_sha256("abc"), None);
+        assert_eq!(normalize_sha256(&"z".repeat(64)), None);
+        assert_eq!(normalize_sha256(&"a".repeat(63)), None);
+    }
+
+    #[test]
+    fn formats_sha256_digest() {
+        let digest = Sha256::digest(b"abc");
+        assert_eq!(digest_hex(&digest), HASH_A);
+    }
+
+    #[test]
+    fn requires_https_unless_explicitly_allowed() {
+        assert!(is_secure_update_url_with(
+            "https://example.com/JsSandbox-Setup.exe",
+            false
+        ));
+        assert!(!is_secure_update_url_with(
+            "http://example.com/JsSandbox-Setup.exe",
+            false
+        ));
+        assert!(is_secure_update_url_with(
+            "http://example.com/JsSandbox-Setup.exe",
+            true
+        ));
+        assert!(!is_secure_update_url_with("file:///tmp/setup.exe", true));
+        assert!(!is_secure_update_url_with(
+            "ftp://example.com/setup.exe",
+            false
+        ));
+        assert!(!is_secure_update_url_with("not a url", true));
+    }
+
+    #[test]
+    fn parses_checksum_files() {
+        assert_eq!(
+            checksum_from_text(&format!("{}\n", HASH_A.to_uppercase()), None).as_deref(),
+            Some(HASH_A)
+        );
+
+        let manifest = format!("{HASH_B}  other.exe\n{HASH_A} *JsSandbox_3.0.0_x64-setup.exe\n");
+        assert_eq!(
+            checksum_from_text(&manifest, Some("JsSandbox_3.0.0_x64-setup.exe")).as_deref(),
+            Some(HASH_A)
+        );
+        assert_eq!(checksum_from_text(&manifest, Some("missing.exe")), None);
+
+        let bsd = format!("SHA256 (JsSandbox_3.0.0_x64-setup.exe) = {HASH_B}\n");
+        assert_eq!(
+            checksum_from_text(&bsd, Some("JsSandbox_3.0.0_x64-setup.exe")).as_deref(),
+            Some(HASH_B)
+        );
+    }
+
+    #[test]
+    fn prefers_companion_checksum_assets_then_manifests() {
+        let assets = vec![
+            json!({
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://example.com/SHA256SUMS.txt"
+            }),
+            json!({
+                "name": "JsSandbox-Setup.exe.sha256",
+                "browser_download_url": "https://example.com/JsSandbox-Setup.exe.sha256"
+            }),
+            json!({
+                "name": "JsSandbox-Setup.exe",
+                "browser_download_url": "http://insecure.example/JsSandbox-Setup.exe"
+            }),
+        ];
+        let sources = checksum_sources(&assets, "JsSandbox-Setup.exe");
+        assert_eq!(sources.len(), 2);
+        assert!(sources[0].companion);
+        assert_eq!(
+            sources[0].url,
+            "https://example.com/JsSandbox-Setup.exe.sha256"
+        );
+        assert!(!sources[1].companion);
+    }
+
+    #[test]
+    fn selects_secure_platform_asset_with_digest() {
+        let (name, url) = if cfg!(windows) {
+            (
+                "JsSandbox_3.0.0_x64-setup.exe",
+                "https://example.com/JsSandbox_3.0.0_x64-setup.exe",
+            )
+        } else if cfg!(target_os = "macos") {
+            (
+                "JsSandbox_3.0.0_x64.dmg",
+                "https://example.com/JsSandbox_3.0.0_x64.dmg",
+            )
+        } else {
+            (
+                "JsSandbox_3.0.0_amd64.AppImage",
+                "https://example.com/JsSandbox_3.0.0_amd64.AppImage",
+            )
+        };
+        let assets = json!([
+            {
+                "name": name,
+                "browser_download_url": url,
+                "digest": format!("sha256:{HASH_A}")
+            }
+        ]);
+        let selected = select_asset(Some(&assets)).expect("asset should be selected");
+        assert_eq!(selected.name, name);
+        assert_eq!(selected.url, url);
+        assert_eq!(selected.digest.as_deref(), Some(HASH_A));
     }
 }

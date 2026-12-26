@@ -1,5 +1,4 @@
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::models::{
     AiChatRequest, AiModelsRequest, AiModelsResponse, AiTextResponse, AppInfo, CompilePayload,
@@ -83,13 +82,7 @@ pub fn packages_cancel(state: State<'_, AppState>, job_id: Option<String>) {
 #[tauri::command]
 pub fn ai_has_key(state: State<'_, AppState>, provider_id: Option<String>) -> bool {
     let name = secrets::ai_key_secret_name(provider_id.as_deref());
-    if secrets::has_secret(&state.paths.secrets, &name) {
-        return true;
-    }
-    if provider_id.as_deref() == Some("anthropic") {
-        return secrets::has_secret(&state.paths.secrets, "apiKey");
-    }
-    false
+    secrets::has_secret(&state.paths.secrets, &name)
 }
 
 #[tauri::command]
@@ -123,11 +116,7 @@ pub fn ai_clear_key(state: State<'_, AppState>, provider_id: Option<String>) -> 
         .map(|value| value.chars().take(80).collect::<String>())
         .unwrap_or_else(|| "openai".to_string());
     let name = secrets::ai_key_secret_name(Some(&id));
-    secrets::clear_secret(&state.paths.secrets, &name)?;
-    if id == "anthropic" && name != "apiKey" {
-        secrets::clear_secret(&state.paths.secrets, "apiKey")?;
-    }
-    Ok(())
+    secrets::clear_secret(&state.paths.secrets, &name)
 }
 
 #[tauri::command]
@@ -223,58 +212,18 @@ pub fn menu_action(
     state: State<'_, AppState>,
     action: MenuAction,
 ) -> Result<(), String> {
-    let window = app.get_webview_window("main");
-
-    match action {
-        MenuAction::Quit => {
-            state.cleanup();
-            app.exit(0);
-            return Ok(());
-        }
-        MenuAction::About => {
-            let detail = format!(
-                "Tauri {}\nNode.js {}\n{}\n\nMIT licensed.",
-                tauri::VERSION,
-                state.paths.node_version,
-                platform_name()
-            );
-            app.dialog()
-                .message(format!("JsSandbox {}\n\n{detail}", state.paths.app_version))
-                .title("About JsSandbox")
-                .kind(MessageDialogKind::Info)
-                .buttons(MessageDialogButtons::Ok)
-                .show(|_| {});
-            return Ok(());
-        }
-        _ => {}
+    if matches!(action, MenuAction::Quit) {
+        state.cleanup();
+        app.exit(0);
+        return Ok(());
     }
 
-    let window = window.ok_or_else(|| "The main window is not available.".to_string())?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The main window is not available.".to_string())?;
     match action {
-        MenuAction::Undo => window.eval("document.execCommand('undo')"),
-        MenuAction::Redo => window.eval("document.execCommand('redo')"),
-        MenuAction::Cut => window.eval("document.execCommand('cut')"),
-        MenuAction::Copy => window.eval("document.execCommand('copy')"),
-        MenuAction::Paste => window.eval("document.execCommand('paste')"),
-        MenuAction::SelectAll => window.eval("document.execCommand('selectAll')"),
-        MenuAction::Reload => window.reload(),
-        MenuAction::ToggleDevTools => {
-            if window.is_devtools_open() {
-                window.close_devtools();
-            } else {
-                window.open_devtools();
-            }
-            Ok(())
-        }
+        MenuAction::Quit => Ok(()),
         MenuAction::Minimize => window.minimize(),
-        MenuAction::Maximize => {
-            if window.is_maximized().unwrap_or(false) {
-                window.unmaximize()
-            } else {
-                window.maximize()
-            }
-        }
-        MenuAction::Close => window.close(),
         MenuAction::ToggleFullScreen => {
             let fullscreen = window.is_fullscreen().unwrap_or(false);
             window.set_fullscreen(!fullscreen)
@@ -285,7 +234,6 @@ pub fn menu_action(
             let _ = window.set_focus();
             Ok(())
         }
-        MenuAction::Quit | MenuAction::About => Ok(()),
     }
     .map_err(|error| error.to_string())
 }

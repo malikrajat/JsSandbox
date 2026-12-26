@@ -21,6 +21,10 @@
   --success-text: #7ee787;
   --warn-text: #e3b341;
   --error-text: #ff9b95;
+  --sponsor: #ea4aaa;
+  --sponsor-ink: #f4bfe0;
+  --sponsor-soft: rgba(234, 74, 170, 0.12);
+  --sponsor-border: rgba(234, 74, 170, 0.42);
   --editor-bg: #0e1319;
   --topbar-bg: rgba(11, 15, 20, 0.82);
   --status-bg: #0a0e13;
@@ -60,6 +64,10 @@
   --success-text: #116329;
   --warn-text: #8a6100;
   --error-text: #b42318;
+  --sponsor: #bf3989;
+  --sponsor-ink: #9b1b6b;
+  --sponsor-soft: rgba(234, 74, 170, 0.1);
+  --sponsor-border: rgba(191, 57, 137, 0.42);
   --editor-bg: #ffffff;
   --topbar-bg: rgba(255, 255, 255, 0.86);
   --status-bg: #eef2f7;
@@ -2004,6 +2012,40 @@ body.resizing-row {
   background: rgba(248, 81, 73, 0.14);
 }
 
+.sponsor-button {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid var(--sponsor-border);
+  border-radius: 999px;
+  background: var(--sponsor-soft);
+  color: var(--sponsor-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.sponsor-button:hover {
+  border-color: var(--sponsor);
+  background: rgba(234, 74, 170, 0.22);
+  color: var(--text);
+}
+
+.sponsor-button svg {
+  flex: 0 0 auto;
+}
+
+.sponsor-button .sponsor-heart-icon {
+  color: var(--sponsor);
+}
+
 .text-input {
   width: 100%;
   height: 32px;
@@ -2332,6 +2374,11 @@ input[type="checkbox"] {
 .language-browser {
   border-color: rgba(188, 140, 255, 0.3);
   color: var(--purple);
+}
+
+.language-hybrid {
+  border-color: rgba(30, 144, 255, 0.35);
+  color: var(--accent);
 }
 
 .snippet-preview {
@@ -3430,6 +3477,12 @@ input[type="checkbox"] {
   color: var(--warn-text);
 }
 
+.types-chip.has-error {
+  border-color: rgba(248, 81, 73, 0.45);
+  background: rgba(248, 81, 73, 0.1);
+  color: var(--error-text);
+}
+
 .missing-types {
   margin-bottom: 12px;
   padding: 12px;
@@ -3838,13 +3891,15 @@ input[type="checkbox"] {
 
 @media (max-width: 980px) {
   .folder-button span,
+  .topbar-sponsor span,
   .switch-label,
   .run-button kbd,
   .brand-tag {
     display: none;
   }
 
-  .folder-button {
+  .folder-button,
+  .topbar-sponsor {
     width: 30px;
     padding: 0;
     justify-content: center;
@@ -4234,6 +4289,57 @@ input[type="checkbox"] {
   color: var(--muted);
   font-size: 10px;
   line-height: 1.55;
+}
+
+.about-sponsor {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--sponsor-border);
+  border-radius: 12px;
+  background:
+    linear-gradient(120deg, var(--sponsor-soft), transparent 62%),
+    var(--panel-2);
+}
+
+.about-sponsor-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--sponsor-border);
+  border-radius: 10px;
+  background: var(--sponsor-soft);
+  color: var(--sponsor);
+}
+
+.about-sponsor-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.about-sponsor-copy h4 {
+  margin: 1px 0 4px;
+  color: var(--text-heading);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.about-sponsor-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.about-sponsor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .about-made-by {

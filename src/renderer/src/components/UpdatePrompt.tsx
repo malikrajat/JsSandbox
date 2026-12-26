@@ -169,7 +169,7 @@ export function UpdatePrompt({
         <p className="update-footnote">
           Your tabs, snippets, settings and workspace stay on this machine.{' '}
           {update.autoInstall
-            ? 'JsSandbox downloads the installer and opens it; the app closes so the installer can replace it.'
+            ? 'JsSandbox downloads the installer over HTTPS, verifies its SHA-256 checksum and opens it; the app closes so the installer can replace it.'
             : 'The download opens in your browser; the installer is not run automatically.'}
           {update.releaseUrl && update.releaseUrl !== update.url && (
             <>

@@ -13,6 +13,21 @@ struct SecretRecord {
 
 type SecretFile = BTreeMap<String, SecretRecord>;
 
+const REQUIRE_SECURE_SECRETS_ENV: &str = "JSSANDBOX_REQUIRE_SECURE_SECRETS";
+
+fn truthy(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+fn require_secure_secrets() -> bool {
+    std::env::var(REQUIRE_SECURE_SECRETS_ENV)
+        .map(|value| truthy(&value))
+        .unwrap_or(false)
+}
+
 fn read_file(path: &Path) -> SecretFile {
     let raw = match fs::read_to_string(path) {
         Ok(raw) => raw,
@@ -177,6 +192,9 @@ pub fn get_secret(path: &Path, name: &str) -> Option<String> {
 
     let secrets = read_file(path);
     let record = secrets.get(name)?;
+    if !record.encrypted && require_secure_secrets() {
+        return None;
+    }
     #[cfg(windows)]
     {
         decrypt(record)
@@ -206,6 +224,11 @@ pub fn set_secret(path: &Path, name: &str, value: &str) -> Result<(), String> {
     }
 
     let (encoded, encrypted) = encrypt(value);
+    if !encrypted && require_secure_secrets() {
+        return Err(format!(
+            "Secure credential storage is unavailable and plaintext fallback is disabled by {REQUIRE_SECURE_SECRETS_ENV}."
+        ));
+    }
     let mut secrets = read_file(path);
     secrets.insert(
         name.to_string(),
@@ -253,4 +276,32 @@ pub fn ai_key_secret_name(provider_id: Option<&str>) -> String {
 
 pub fn secrets_path(user_data: &Path) -> PathBuf {
     user_data.join("secrets.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ai_key_secret_name, truthy};
+
+    #[test]
+    fn provider_keys_use_distinct_names() {
+        assert_eq!(ai_key_secret_name(Some("openai")), "apiKey");
+        assert_eq!(ai_key_secret_name(None), "apiKey");
+        assert_eq!(ai_key_secret_name(Some("anthropic")), "apiKey:anthropic");
+        assert_eq!(ai_key_secret_name(Some("ollama")), "apiKey:ollama");
+        assert_ne!(
+            ai_key_secret_name(Some("openai")),
+            ai_key_secret_name(Some("anthropic"))
+        );
+    }
+
+    #[test]
+    fn parses_boolean_environment_flags() {
+        assert!(truthy("1"));
+        assert!(truthy(" true "));
+        assert!(truthy("YES"));
+        assert!(truthy("On"));
+        assert!(!truthy("0"));
+        assert!(!truthy("false"));
+        assert!(!truthy(""));
+    }
 }

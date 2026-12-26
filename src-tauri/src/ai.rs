@@ -4,7 +4,7 @@ use reqwest::Response;
 use serde_json::{json, Value};
 
 use crate::models::{AiChatRequest, AiMessage, AiModelsRequest, AiModelsResponse, AiTextResponse};
-use crate::secrets::{ai_key_secret_name, get_secret, set_secret};
+use crate::secrets::{ai_key_secret_name, get_secret};
 use crate::state::AppState;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
@@ -22,17 +22,7 @@ async fn resolve_api_key(
     }
 
     let name = ai_key_secret_name(provider_id);
-    if let Some(stored) = get_secret(&state.paths.secrets, &name) {
-        return Some(stored);
-    }
-
-    if provider_id == Some("anthropic") {
-        if let Some(legacy) = get_secret(&state.paths.secrets, "apiKey") {
-            let _ = set_secret(&state.paths.secrets, &name, &legacy);
-            return Some(legacy);
-        }
-    }
-    None
+    get_secret(&state.paths.secrets, &name)
 }
 
 fn normalize_base_url(value: &str, fallback: &str) -> Result<String, String> {

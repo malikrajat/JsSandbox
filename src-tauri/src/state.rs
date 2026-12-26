@@ -34,6 +34,23 @@ pub struct AppState {
     pub http: reqwest::Client,
 }
 
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("too many redirects");
+        }
+        let next = attempt.url();
+        if next.scheme() != "https" && next.scheme() != "http" {
+            return attempt.error("refusing to redirect to an unsupported scheme");
+        }
+        if attempt.previous().iter().any(|url| url.scheme() == "https") && next.scheme() != "https"
+        {
+            return attempt.error("refusing to downgrade HTTPS to an insecure scheme");
+        }
+        attempt.follow()
+    })
+}
+
 impl AppState {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
         let dev = cfg!(debug_assertions);
@@ -230,6 +247,7 @@ impl AppState {
             runner: RunnerState::new(),
             packages: PackageState::new(),
             http: reqwest::Client::builder()
+                .redirect(redirect_policy())
                 .build()
                 .map_err(|error| error.to_string())?,
         })

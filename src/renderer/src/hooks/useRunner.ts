@@ -112,7 +112,12 @@ export function useRunner() {
 
       switch (event.kind) {
         case 'console':
-          append(event.level, event.text)
+          append(
+            event.level,
+            event.text,
+            undefined,
+            typeof event.line === 'number' ? event.line : undefined
+          )
           break
         case 'clear':
           setEntries([])
@@ -201,7 +206,12 @@ export function useRunner() {
             level === 'debug' ||
             level === 'trace'
           ) {
-            append(level, String(data.text ?? ''))
+            append(
+              level,
+              String(data.text ?? ''),
+              undefined,
+              typeof data.line === 'number' ? data.line : undefined
+            )
           }
           break
         }
@@ -296,6 +306,7 @@ export function useRunner() {
         )
         setState('error')
         setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
+        reloadPreview()
         return
       }
 
@@ -314,6 +325,7 @@ export function useRunner() {
         )
         setState('error')
         setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
+        reloadPreview()
         return
       }
 
@@ -374,6 +386,7 @@ export function useRunner() {
     stopBrowser(true)
     runIdRef.current = null
     await window.jssandbox.cancel()
+    setHybridHtml('')
     setState('idle')
   }, [stopBrowser])
 
@@ -382,10 +395,19 @@ export function useRunner() {
     runIdRef.current = null
     void window.jssandbox.cancel()
     setEntries([])
+    setHybridHtml('')
     setState('idle')
     setDurationMs(null)
     setMarker(null)
   }, [stopBrowser])
+
+  const reportError = useCallback(
+    (title: string, text: string) => {
+      append('error', text, title)
+      setState('error')
+    },
+    [append]
+  )
 
   return {
     entries,
@@ -396,6 +418,7 @@ export function useRunner() {
     hybridHtml,
     run,
     cancel,
-    clear
+    clear,
+    reportError
   }
 }
