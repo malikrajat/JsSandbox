@@ -1,6 +1,7 @@
 import type { AppInfo, Language, Runtime } from '../../../shared/types'
 import type { EnvProfile } from '../types'
 import type { RunnerState } from '../hooks/useRunner'
+import { offlineStatusLabel, offlineTooltip } from '../lib/offline'
 
 interface StatusBarProps {
   appInfo: AppInfo | null
@@ -13,7 +14,12 @@ interface StatusBarProps {
   envCount: number
   envProfiles: EnvProfile[]
   activeProfileId: string
+  online: boolean
+  showTourInvite?: boolean
   onProfileChange: (id: string) => void
+  onShowOffline: () => void
+  onStartTour?: () => void
+  onDismissTourInvite?: () => void
   typePackages: string[]
   typeMissing: string[]
   typeTruncated: boolean
@@ -43,7 +49,12 @@ export function StatusBar({
   envCount,
   envProfiles,
   activeProfileId,
+  online,
+  showTourInvite = false,
   onProfileChange,
+  onShowOffline,
+  onStartTour,
+  onDismissTourInvite,
   typePackages,
   typeMissing,
   typeTruncated,
@@ -143,6 +154,29 @@ export function StatusBar({
       </div>
 
       <div className="status-right">
+        {showTourInvite && onStartTour && (
+          <span className="tour-invite-chip">
+            <button
+              type="button"
+              className="tour-invite-start"
+              onClick={onStartTour}
+              title="New here? Take a 30-second guided tour of runs, history, sharing and shortcuts."
+            >
+              Take a tour
+            </button>
+            {onDismissTourInvite && (
+              <button
+                type="button"
+                className="tour-invite-dismiss"
+                onClick={onDismissTourInvite}
+                aria-label="Dismiss tour invite"
+                title="Dismiss"
+              >
+                ×
+              </button>
+            )}
+          </span>
+        )}
         <label className="status-language">
           <select
             className="language-select language-status-select"
@@ -157,6 +191,17 @@ export function StatusBar({
             <option value="jsx">JSX</option>
           </select>
         </label>
+        <span className="status-separator" />
+        <button
+          type="button"
+          className={`network-chip ${online ? 'is-online' : 'is-offline'}`}
+          onClick={onShowOffline}
+          title={offlineTooltip(online)}
+          aria-label={`Network status: ${offlineStatusLabel(online)}`}
+        >
+          <span className="network-dot" />
+          {offlineStatusLabel(online)}
+        </button>
         <span className="status-separator" />
         <span className="status-item">
           Ln {cursor.line}, Col {cursor.column}

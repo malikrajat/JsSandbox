@@ -40,6 +40,8 @@ export interface Tab {
   runtime: Runtime
   preview: boolean
   filePath?: string
+  /** Last content known to match the file on disk (used for dirty state and external changes). */
+  savedCode?: string
 }
 
 export interface Snippet {
@@ -134,6 +136,7 @@ export interface EditorSettings {
   autoLog: boolean
   clearOnRun: boolean
   confirmClose: boolean
+  autoSave: boolean
   defaultRuntime: Runtime
   defaultLanguage: Language
 
@@ -173,6 +176,9 @@ export interface EditorSettings {
   showTabBarSingle: boolean
   showActivityBar: boolean
   showStatusBar: boolean
+  /* Accessibility */
+  highContrast: boolean
+  reduceMotion: boolean
 
   /* Advanced */
   showUndefined: boolean
@@ -731,6 +737,21 @@ export interface AiChatMessage {
   error?: boolean
 }
 
+export type AssistantRequestKind = 'default' | 'explain' | 'fix'
+
+export interface AssistantRequest {
+  id: string
+  prompt: string
+  context?: string
+  kind?: AssistantRequestKind
+}
+
+export interface AssistantVerification {
+  status: 'running' | 'passed' | 'failed'
+  message: string
+  detail?: string
+}
+
 export const THEMES: Array<{
   id: ThemeId
   label: string
@@ -926,6 +947,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   autoLog: true,
   clearOnRun: true,
   confirmClose: false,
+  autoSave: false,
   defaultRuntime: 'node',
   defaultLanguage: 'javascript',
 
@@ -963,6 +985,8 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   showTabBarSingle: true,
   showActivityBar: true,
   showStatusBar: true,
+  highContrast: false,
+  reduceMotion: false,
 
   showUndefined: false,
   loopProtection: true,

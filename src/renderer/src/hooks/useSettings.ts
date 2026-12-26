@@ -68,6 +68,7 @@ function loadSettings(): EditorSettings {
     autoLog: bool(stored.autoLog, DEFAULT_SETTINGS.autoLog),
     clearOnRun: bool(stored.clearOnRun, DEFAULT_SETTINGS.clearOnRun),
     confirmClose: bool(stored.confirmClose, DEFAULT_SETTINGS.confirmClose),
+    autoSave: bool(stored.autoSave, DEFAULT_SETTINGS.autoSave),
     defaultRuntime: isRuntime(stored.defaultRuntime)
       ? stored.defaultRuntime
       : DEFAULT_SETTINGS.defaultRuntime,
@@ -128,6 +129,8 @@ function loadSettings(): EditorSettings {
     showTabBarSingle: bool(stored.showTabBarSingle, DEFAULT_SETTINGS.showTabBarSingle),
     showActivityBar: bool(stored.showActivityBar, DEFAULT_SETTINGS.showActivityBar),
     showStatusBar: bool(stored.showStatusBar, DEFAULT_SETTINGS.showStatusBar),
+    highContrast: bool(stored.highContrast, DEFAULT_SETTINGS.highContrast),
+    reduceMotion: bool(stored.reduceMotion, DEFAULT_SETTINGS.reduceMotion),
 
     showUndefined: bool(stored.showUndefined, DEFAULT_SETTINGS.showUndefined),
     loopProtection: bool(stored.loopProtection, DEFAULT_SETTINGS.loopProtection),

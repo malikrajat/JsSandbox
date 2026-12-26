@@ -27,6 +27,10 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   variables, code, and layout survive restarts.
 - **Crash recovery** — tabs plus the active tab's last output snapshot are
   restored after a crash or forced restart.
+- **File-backed tabs on disk** — open, save and save-as files in tabs with
+  dirty markers when local edits differ from disk, an opt-in **Auto-save files**
+  setting, and external change detection on window focus/visibility and polling
+  (clean tabs reload from disk; dirty tabs ask before discarding local edits).
 - **Run Time Machine** — the last 50 unpinned runs (and every pinned run) are
   kept locally with timestamp, runtime, status, duration, environment keys,
   package-manifest hash, console output and expression timeline. Open **Run
@@ -56,11 +60,21 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   capsule or a version-2 workspace snapshot with tabs, a settings subset,
   redacted environment profiles and optional output, then restore it on import;
   copy any run as Markdown; export/import every local JsSandbox data set as one
-  JSON backup archive.
+  JSON backup archive; generate a self-contained iframe **embed snippet** for
+  docs, blogs or portfolios with a live preview.
+- **Guided tours** — a first-run **Take a tour** status-bar invite plus
+  **Help → Take a Guided Tour** / command palette start a six-step tour pointing
+  at the editor, Run, Console, Run history, AI assistant and menu/palette.
+- **Offline indicator and guarantees** — a status-bar Online/Offline chip opens
+  a dialog listing what works offline and what needs a connection; AI, npm and
+  settings show offline labels and local work never waits on a connection.
 - **Keyboard and screen-reader polish** — modal focus traps with focus restore,
   roving-tabindex tabs with arrow/Home/End/F2 keys, `Ctrl/Cmd+Tab` and
   `Ctrl/Cmd+1..9` tab switching, a skip link, labelled controls and visible
   focus outlines.
+- **High contrast and reduced motion** — **Settings → Appearance** toggles
+  high-contrast colors/focus outlines and reduced motion; the OS
+  `prefers-reduced-motion` and forced-colors preferences are also honoured.
 - **Working directory picker** so imports resolve from any project.
 - **Resizable editor/output and console/preview splits.**
 - **Workspace logo and matching app/taskbar icon** shared by the window, menu and About screen.
@@ -151,6 +165,11 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Error explainer** — click **Explain this error** on any error entry for an
   offline plain-language cause, likely fixes, docs link and a runnable
   suggestion you can copy or open in a new tab.
+- **Explain this run and Fix with AI** — **Explain run** in the Console toolbar
+  (or the AI drawer / Actions menu / palette) sends status, code, console output,
+  timeline, marker, tests and benchmarks for a grounded explanation. **Fix with
+  AI** on the error explainer asks for a patch, shows the inline diff, and after
+  applying it reruns the snippet and reports whether the error is gone.
 - Copy any entry, clear output, and see the final result inline.
 - **Search and filters** — filter the current run by text or regular expression
   and by level (results, errors, warnings, logs), pin important entries, group
@@ -191,6 +210,11 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
 - **Standalone HTML export** from Tools → Export Standalone HTML: bundles the
   current browser snippet with esbuild into a single offline HTML file with
   Preview, Code and Output toggles, then reveals the saved file.
+- **Embed snippet/iframe** from Tools → Embed Snippet or the command palette:
+  compiles the current snippet for the browser into a self-contained, sandboxed
+  `<iframe srcdoc="...">` snippet with no external requests, shows a live
+  preview plus captured console output, and copies the embed code for docs,
+  blogs or portfolios.
 - **Full data backup** from Settings → Data, Tools or the command palette:
   export every local JsSandbox data set as one JSON archive, or import an
   archive after reviewing its summary and reloading.
@@ -203,12 +227,21 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   xAI, Together, Fireworks, Perplexity, Cohere, Ollama, LM Studio, vLLM and
   other OpenAI/Anthropic-compatible servers.
 - **Test connection** before you use the assistant.
+- **Privacy guard** — every AI request (chat, Explain run, Fix with AI) runs
+  through secret detection and redaction before leaving the app: enabled
+  **Secret** environment values and common token patterns (provider API keys,
+  GitHub/AWS/Slack/Google keys, JWTs, Authorization headers, quoted password/
+  secret/api-key assignments) are replaced with `[REDACTED]`. The assistant
+  shows a redaction summary, offers **Preview payload**, and opens the exact
+  redacted JSON payload for confirmation whenever secrets are detected. API keys
+  are never included in the payload.
 - Uses the current code and editor diagnostics as context, can generate
   snippets, and can replace or append code into the editor. Every AI edit is
   manual by default (Replace code / Append); edit responses show an inline
   line diff with **Accept hunk** / **Reject** per hunk, the optional
   **Auto-apply edits** setting is opt-in, and **Undo last edit** restores the
-  previous code.
+  previous code. **Fix with AI** reruns applied patches and shows a verified or
+  still-failing banner.
 - API keys are stored per provider with Windows DPAPI credential protection
   (or the operating system's secure storage elsewhere) and are used only in the
   Rust backend.
@@ -329,11 +362,11 @@ chip, or the command palette (`Switch environment profile: …`). The active
 profile is used for the next run, regression re-checks and the runtime matrix.
 
 Tick **Secret** on a row to mask its value in Settings and redact it from
-captured console output, expression timeline entries, run history, snapshots and
-exported bug capsules. Secret redaction is best-effort substring replacement for
-enabled secret values of three or more characters, applied after output is
-captured; the code still receives the real value at runtime. Standalone HTML
-exports omit environment values.
+captured console output, expression timeline entries, run history, snapshots,
+AI requests and exported bug capsules. Secret redaction is best-effort
+substring replacement for enabled secret values of three or more characters,
+applied after output is captured; the code still receives the real value at
+runtime. Standalone HTML exports and embed snippets omit environment values.
 
 ### Tests and benchmarks
 Open the Console **Tests** tab (or run **Run all tests** from the command
@@ -439,10 +472,15 @@ store it safely.
 - A **Skip to editor** link appears on first Tab, controls have accessible
   labels and expanded/selected states, and interactive controls show a visible
   focus outline.
+- **High contrast** and **Reduce motion** live in Settings → Appearance. High
+  contrast strengthens UI text, borders, focus outlines and status colors and
+  works with Windows forced-colors; reduced motion minimizes animations and
+  transitions alongside the OS `prefers-reduced-motion` preference.
 
 ### Appearance and editor settings
 Open **Settings → Appearance** to choose a theme, font family, and font size,
-or to show/hide the single-tab bar, activity bar and status bar.
+show/hide the single-tab bar, activity bar and status bar, or enable **High
+contrast** and **Reduce motion**.
 
 Open **Settings → Editor** to control line wrap, Vim keys, bracket closing,
 ligatures, line numbers, invisible characters, active-line highlighting,
@@ -473,8 +511,8 @@ canvas rendering. Use the Browser runtime for those.
 
 ### General and advanced settings
 **Settings → General** controls auto-run, auto-logging top-level expression
-values, the default runtime and language for new tabs, and close-tab
-confirmation.
+values, the default runtime and language for new tabs, close-tab confirmation
+and **Auto-save files** for file-backed tabs.
 
 **Settings → Advanced** controls undefined results, loop protection and update
 checks. It also accepts an optional update feed or GitHub repository. When no
@@ -651,8 +689,12 @@ keys use Windows DPAPI or the operating system's secure storage; if secure
 storage is unavailable the key is saved in the local `secrets.json` app-data
 file (user-only permissions on Unix) as documented in the AI settings panel, or
 set `JSSANDBOX_REQUIRE_SECURE_SECRETS=1` to disable the plaintext fallback and
-fail closed. AI requests send the current code and diagnostics you include to
-your selected provider.
+fail closed. AI requests send the current code, diagnostics and run evidence you
+include to your selected provider after the privacy guard redacts detected
+secrets and your enabled Secret environment values; review the exact payload
+preview before sending sensitive material. AI calls are network-dependent and
+the app labels offline state, while editing, runs, history, snapshots, capsules,
+exports and backups continue working offline.
 
 ## Development
 
@@ -692,7 +734,11 @@ browser preview, AI, themes, Phase 7 P0 roadmap flows (`npm run check -- roadmap
 the Proof wave (`npm run check -- proof-wave`: tests/benchmarks, baselines,
 snapshots, error explainer, value inspector, runtime matrix, regression pins,
 environment profiles, Markdown copy, `.jssandbox` snapshot restore, full backup
-export/import, focus trap and tab keyboard navigation) and the packaged app. On Windows they drive the
+export/import, focus trap and tab keyboard navigation), the Growth wave
+(`npm run check -- growth-wave`: offline chip/guarantees, high contrast/reduced
+motion, guided tour, embed preview, privacy guard/payload preview, Explain run,
+Fix with AI + verification, dirty/autosave/external file changes) and the
+packaged app. On Windows they drive the
 real Tauri window through the WebView2 debugging protocol; Linux and macOS are
 not covered by these checks. They expect a built debug/release executable and
 the generated engine/Node resources, so run `npm run bootstrap` and
@@ -783,10 +829,32 @@ test. The E2E check runner is not yet part of CI.
 - Secret environment variables are stored in plaintext in local app storage and
   the redaction is output-side (enabled secret values of three or more
   characters); it is not a protection against code that transforms or partially
-  prints a secret. Environment values are not redacted before AI requests
-  (see AI-08 in `ROADMAP.md`). Full data backups are plain JSON and include
-  non-secret environment values and `.npmrc` contents; secret values are
-  included as stored locally because a backup is meant to restore this machine.
+  prints a secret. The AI privacy guard adds pre-request redaction of enabled
+  Secret values and common token patterns with an exact payload preview, but it
+  is best-effort pattern/substring matching, not a guarantee against encoded,
+  transformed or unknown secret formats — review the payload before sending
+  sensitive material. Full data backups are plain JSON and include non-secret
+  environment values and `.npmrc` contents; secret values are included as
+  stored locally because a backup is meant to restore this machine.
+- File-backed tab external change detection polls every 5 seconds and on window
+  focus/visibility (not an OS file watcher); clean tabs reload automatically
+  while dirty tabs ask before discarding local edits. **Auto-save files** is
+  opt-in and writes roughly 900 ms after edits; Save and Save As remain
+  explicit. The native open/save commands reject files larger than 5 MB.
+  Project Mode/folder trees, create/rename/delete and drag-and-drop remain
+  future work.
+- Embed snippets are self-contained sandboxed `<iframe srcdoc>` documents. They
+  require a host page or Markdown renderer that allows sandboxed iframes/raw
+  HTML, are read-only snapshots of compiled browser code, and include no Node
+  APIs or environment values.
+- The guided tour covers six high-level surfaces and persists completion
+  locally; it is not a full onboarding course or interactive tutorial.
+- Online/Offline status comes from the webview's `navigator.onLine` and
+  online/offline events. Local model servers (Ollama/LM Studio) and a reachable
+  local npm registry/cache may still work while offline; automatic update checks
+  are skipped while offline and manual checks explain the connection requirement.
+- High contrast overrides UI chrome variables and focus outlines; Monaco syntax
+  colors still come from the selected editor theme.
 - Bug capsules and workspace snapshots store plain JSON (`.jssandbox`), not zip
   archives. Version-2 snapshots restore workspace tabs, the settings subset and
   non-secret environment values/base URLs; secret values are always exported as

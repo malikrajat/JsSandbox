@@ -63,9 +63,9 @@ If you only build one wave, build this one. It creates the run-centric foundatio
 11. **TRU-01 Secret environment variables** — keep keys out of logs and exports.
 12. **UX-12 Crash recovery** — restore unsaved work after a crash or forced restart.
 
-**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release, and the Bug Capsule redaction preview also satisfies `SHR-08`. The 12-item Proof wave (`SIG-05`, `SIG-06`, `TST-01/06/09`, `DBG-04/08`, `SHR-01/04`, `API-09`, `UX-06`, `TRU-05`) is shipped as well; 91 roadmap items remain open.
+**Status (2026-12-26):** all 12 P0-wave items below are shipped in the Unreleased release, and the Bug Capsule redaction preview also satisfies `SHR-08`. The 12-item Proof wave (`SIG-05`, `SIG-06`, `TST-01/06/09`, `DBG-04/08`, `SHR-01/04`, `API-09`, `UX-06`, `TRU-05`) and the 8-item Growth wave (`AI-02/03/08`, `PRJ-01`, `SHR-03`, `LRN-01`, `UX-05`, `TRU-06`) are shipped as well; 83 roadmap items remain open.
 
-The Proof wave is complete. The next suggested theme is Chatbook (`SIG-07`, `NB-01/02/03/06`, `AI-02/03/04`, `SHR-02`).
+The Proof and Growth waves are complete. The next suggested theme is Chatbook (`SIG-07`, `NB-01/02/03/06`, `AI-04`, `SHR-02`) or the Workbench (`SIG-08`, `PRJ-02/03/05`).
 
 ---
 
@@ -228,7 +228,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 ### E. Projects and packages
 
-- [ ] **PRJ-01 · Multi-file tabs on disk** — Dirty state, autosave, external change detection and save-as. `P1` · `L` · `Unique 3/5`
+- [x] **PRJ-01 · Multi-file tabs on disk** — Dirty state, autosave, external change detection and save-as. `P1` · `L` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: file-backed tabs track a saved snapshot for dirty indicators in tabs, Save writes update it, an opt-in **Auto-save files** setting debounces writes, and polling plus window focus/visibility checks detect external disk changes (reload clean tabs, confirm before discarding dirty edits). `savedCode` persists with the tab state (`lib/files.ts`, `useTabs`, `TabStrip`, `App.tsx`).
 - [ ] **PRJ-02 · Project templates** — React, Vue, Svelte, Node API, CLI, canvas and TypeScript library starters. `P1` · `M` · `Unique 4/5`
 - [ ] **PRJ-03 · `package.json` / `tsconfig` awareness** — Scripts, path aliases, module resolution and compiler options. `P1` · `L` · `Unique 4/5` *(partial: workspace preview reads `package.json` + lockfiles and the npm panel reads dependency metadata; no script runner, path aliases or tsconfig compiler options)*
 - [ ] **PRJ-04 · Bundle and dependency inspector** — Import graph, bundle sizes and tree-shaking impact for the current snippet. `P2` · `L` · `Unique 5/5`
@@ -246,7 +247,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [x] **SHR-01 · Shareable `.jssandbox` snapshot** — Code/notebook, settings subset, redacted environment and optional output in one file. `P1` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: `.jssandbox` version 2 adds workspace `tabs`/active tab, a validated 14-field settings subset, environment profiles/variables (secret values always `[REDACTED]`) and optional output/timeline; the export dialog toggles settings, environment, workspace tabs and output with a live redaction preview, while import offers Open tab only, Restore snapshot (tabs, settings, non-secret environment, recorded output) or Restore & replay (`lib/capsule.ts`, `BugCapsuleDialog`, `CapsuleImportDialog`, `App.tsx`). Notebook mode does not exist yet.
 - [ ] **SHR-02 · Gist/GitHub export** — Push a snippet, notebook or project to a gist or repository. `P2` · `M` · `Unique 3/5`
-- [ ] **SHR-03 · Embed snippet/iframe** — Generate a read-only, runnable embed for docs, blogs or a portfolio. `P2` · `L` · `Unique 4/5` *(partial: standalone HTML export produces a self-contained runnable file with preview/code/output; no embeddable snippet or iframe generator)*
+- [x] **SHR-03 · Embed snippet/iframe** — Generate a read-only, runnable embed for docs, blogs or a portfolio. `P2` · `L` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Tools → Embed Snippet / command palette compiles the current snippet for the browser and generates a self-contained sandboxed iframe (`srcdoc` HTML with preview, console capture and `[RESULT]` hooks, no external requests); the dialog shows a live preview, captured console output and copyable embed code (`lib/embed.ts`, `EmbedDialog`, `App.tsx`).
 - [x] **SHR-04 · Copy run as Markdown** — Code, output, runtime and timing in one paste-ready block. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: **Copy MD** in the Console toolbar and **Copy as Markdown** in Run history produce a paste-ready block with fenced code, output, runtime, language, status, duration, workspace, environment keys, optional timeline and lab results; secrets are redacted before copying (`lib/markdown.ts`, `ConsolePane`, `RunsPanel`).
 - [ ] **SHR-05 · Screenshot/GIF capture** — Capture the preview or workspace, with optional annotations. `P2` · `M` · `Unique 3/5`
@@ -260,13 +262,16 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 
 - [x] **AI-01 · Inline diff apply** — AI changes appear as a diff with accept/reject per hunk and undo. `P0` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: assistant code responses render an inline line diff with per-hunk **Accept hunk** / **Reject** controls, whole-response Replace/Append actions, opt-in auto-apply and **Undo last edit** (`AssistantPanel`, `lib/diff.ts`, `App.tsx`).
-- [ ] **AI-02 · Explain this run** — Use the trace, output and error, not only the code, to explain what happened. `P1` · `M` · `Unique 5/5`
-- [ ] **AI-03 · Fix from error + verify** — Propose a patch, rerun it and show whether the error is gone. `P1` · `M` · `Unique 4/5`
+- [x] **AI-02 · Explain this run** — Use the trace, output and error, not only the code, to explain what happened. `P1` · `M` · `Unique 5/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Console **Explain run**, the AI drawer's **Explain this run** chip, menu and palette build a structured evidence prompt (status, runtime, duration, code, console output, timeline, marker, tests, benchmarks) and send it through the privacy guard; the reply appears in the assistant (`lib/runContext.ts`, `handleExplainRun`).
+- [x] **AI-03 · Fix from error + verify** — Propose a patch, rerun it and show whether the error is gone. `P1` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: the error explainer and palette offer **Fix with AI**, which sends the run evidence and error text through the privacy guard; returned code appears as an inline diff and accepting/applying it reruns the snippet, showing a passed/failed verification banner in the assistant with the resulting error if still failing (`lib/runContext.ts`, `AssistantPanel`, `App.tsx`).
 - [ ] **AI-04 · Generate tests + run** — Produce edge-case tests from a selection or run and execute them immediately. `P1` · `M` · `Unique 4/5`
 - [ ] **AI-05 · Local model manager** — Detect Ollama/LM Studio, show model sizes and an offline badge. `P2` · `M` · `Unique 3/5`
 - [ ] **AI-06 · Streaming responses + stop** — Stream tokens and allow cancellation. `P1` · `M` · `Unique 2/5` (parity, UX)
 - [ ] **AI-07 · Context picker** — Include files, snippets, errors and types; show a token estimate. `P1` · `M` · `Unique 4/5`
-- [ ] **AI-08 · Privacy guard** — Detect secrets, redact them before sending and preview the exact payload. `P1` · `M` · `Unique 4/5` *(partial: secret env detection/redaction exists for captured output, run history and bug capsules; AI requests still send included code/diagnostics unredacted with no payload preview)*
+- [x] **AI-08 · Privacy guard** — Detect secrets, redact them before sending and preview the exact payload. `P1` · `M` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: every AI request (chat, explain run, fix error) runs through `lib/privacy.ts` before `aiChat`, redacting enabled Secret environment values and common token patterns (provider keys, GitHub/AWS/Slack/Google/JWT/Authorization headers/credential assignments); the assistant shows redaction counts, offers **Preview payload** and automatically opens an exact JSON payload preview for confirmation whenever redactions occur (`AiPayloadPreviewDialog`, `AssistantPanel`). API keys are never included in payloads.
 - [ ] **AI-09 · Prompt library** — Reusable prompts for refactor, explain, regex, SQL and tests. `P2` · `S` · `Unique 3/5`
 - [ ] **AI-10 · Conversation history** — Persist per tab/notebook, search and fork a conversation. `P2` · `S` · `Unique 3/5`
 
@@ -290,7 +295,8 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **UX-02 · Split editor / tab groups** — Edit two snippets side-by-side. `P1` · `L` · `Unique 3/5`
 - [ ] **UX-03 · Detachable panels / multi-window** — Move console or preview to a second monitor. `P3` · `L` · `Unique 4/5`
 - [ ] **UX-04 · Custom layouts** — Save and restore panel arrangements per workspace. `P2` · `M` · `Unique 3/5`
-- [ ] **UX-05 · High contrast and reduced motion** — Accessible themes and respect OS preferences. `P1` · `S` · `Unique 3/5` *(partial: CSS honours `prefers-reduced-motion`; no high-contrast/accessible theme set or explicit setting)*
+- [x] **UX-05 · High contrast and reduced motion** — Accessible themes and respect OS preferences. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: Settings → Appearance adds **High contrast** (stronger text, border, focus and status colors via CSS variables, plus `forced-colors` support) and **Reduce motion** toggles; both persist with settings and apply `data-high-contrast` / `data-reduce-motion` on the root alongside the existing OS `prefers-reduced-motion` and `forced-colors` media handling (`lib/accessibility.ts`, `useSettings`, `styles.css`).
 - [x] **UX-06 · Screen reader and keyboard audit** — Labels, focus order and shortcuts for every action. `P1` · `M` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: `useFocusTrap` traps Tab/Shift+Tab inside every Modal, Command Palette and Quick Open, closes on Escape and restores focus to the trigger; TabStrip uses roving tabindex with Arrow/Home/End/F2/Enter handling; `Ctrl/Cmd+Tab` and `Ctrl/Cmd+1..9` switch tabs; a skip link, labelled controls, `aria-expanded`/`role=tab` states and visible `:focus-visible` outlines cover new and existing actions (`Modal`, `TabStrip`, `CommandPalette`, `QuickOpen`, `App.tsx`, `styles.css`).
 - [ ] **UX-07 · Localization** — i18n infrastructure with an initial set of languages. `P3` · `L` · `Unique 3/5`
@@ -310,11 +316,13 @@ These are the features that would make JsSandbox recognisably its own. Each is w
 - [ ] **TRU-04 · Encrypted workspace vault** — Encrypt snippets/notebooks at rest with the OS keychain. `P3` · `L` · `Unique 4/5`
 - [x] **TRU-05 · Full data export/import** — Back up and restore everything in one archive; no lock-in. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
   - Implementation: Settings → Data (and the command palette/Tools menu) exports every `jssandbox:` localStorage entry — tabs, snippets, environment profiles, runs/pins, snapshots, benchmark baselines, settings, recent files and more — into one `jssandbox-backup` JSON archive; import validates the archive, shows a summary confirmation dialog, replaces local JsSandbox keys and reloads (`lib/backup.ts`, `BackupImportDialog`, `SettingsDialog`, `App.tsx`). AI keys remain in the OS keychain and are excluded.
-- [ ] **TRU-06 · Offline indicator and guarantees** — Clearly mark network-dependent features and never block local work on a connection. `P2` · `S` · `Unique 4/5`
+- [x] **TRU-06 · Offline indicator and guarantees** — Clearly mark network-dependent features and never block local work on a connection. `P2` · `S` · `Unique 4/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: `useOnlineStatus` tracks online/offline events; a Status Bar chip opens an **Offline & local-first guarantees** dialog listing what works offline and what needs a connection (also in Help/palette); AI drawer, AI settings, NPM panel and Settings show offline notices while keeping local work available, and automatic/manual update checks skip the network with a clear message offline (`lib/offline.ts`, `StatusBar`, `OfflineInfoDialog`, `AssistantPanel`, `SettingsDialog`, `PackagesPanel`, `AiSettingsPanel`, `App.tsx`).
 
 ### K. Learning and community
 
-- [ ] **LRN-01 · Guided tours** — First-run and feature tours that point at the real UI. `P1` · `S` · `Unique 3/5`
+- [x] **LRN-01 · Guided tours** — First-run and feature tours that point at the real UI. `P1` · `S` · `Unique 3/5` · **Shipped (Unreleased, 2026-12-26)**
+  - Implementation: a six-step interactive guided tour highlights the editor, Run, Console toolbar, Run history, AI assistant and menu/command palette; first-run profiles see a dismissible **Take a tour** chip in the status bar, and Help → **Take a Guided Tour** / the command palette start it anytime. Completion/dismissal persists in `jssandbox:tours.v1` (`lib/tours.ts`, `GuidedTour`, `App.tsx`).
 - [ ] **LRN-02 · JS Gym / daily challenge** — Bite-size challenges with tests, streaks and shareable results. `P2` · `L` · `Unique 4/5`
 - [ ] **LRN-03 · Algorithm visualizer** — Step through sorting/recursion with the run timeline. `P3` · `XL` · `Unique 5/5`
 - [ ] **LRN-04 · Concept cards** — Event loop, closures, prototypes and async with runnable examples. `P3` · `M` · `Unique 4/5`

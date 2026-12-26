@@ -30,6 +30,8 @@ interface ConsolePaneProps {
   onRemoveEntries?: (ids: number[]) => void
   onTrySuggestion: (code: string) => void
   onOpenDocs: (url: string) => void
+  onAskAiFix: (errorText: string) => void
+  onExplainRun: () => void
 }
 
 const GUTTER: Record<ConsoleEntry['kind'], string> = {
@@ -83,7 +85,9 @@ export function ConsolePane({
   onJumpToLine,
   onRemoveEntries,
   onTrySuggestion,
-  onOpenDocs
+  onOpenDocs,
+  onAskAiFix,
+  onExplainRun
 }: ConsolePaneProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
@@ -228,6 +232,7 @@ export function ConsolePane({
               code={code}
               onTrySuggestion={onTrySuggestion}
               onOpenDocs={onOpenDocs}
+              onAskAiFix={onAskAiFix}
             />
           )}
         </div>
@@ -364,6 +369,16 @@ export function ConsolePane({
           </>
         )}
 
+        <button
+          type="button"
+          className="ghost-button tiny console-explain-run"
+          onClick={onExplainRun}
+          disabled={!running && entries.length === 0 && timeline.length === 0}
+          title="Ask AI to explain this run using its output, errors and timeline"
+        >
+          <SparkIcon />
+          Explain run
+        </button>
         <button
           type="button"
           className={`snapshot-chip is-${snapshotStatus}`}

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Runtime } from '../../../shared/types'
 import { explainError } from '../lib/errorExplainer'
-import { ExternalLinkIcon } from './icons'
+import { ExternalLinkIcon, SparkIcon } from './icons'
 
 interface ErrorExplainerCardProps {
   text: string
@@ -9,6 +9,7 @@ interface ErrorExplainerCardProps {
   code?: string
   onTrySuggestion: (code: string) => void
   onOpenDocs: (url: string) => void
+  onAskAiFix?: (errorText: string) => void
 }
 
 export function ErrorExplainerCard({
@@ -16,7 +17,8 @@ export function ErrorExplainerCard({
   runtime,
   code,
   onTrySuggestion,
-  onOpenDocs
+  onOpenDocs,
+  onAskAiFix
 }: ErrorExplainerCardProps) {
   const explanation = useMemo(() => explainError(text, { runtime, code }), [code, runtime, text])
   const [copied, setCopied] = useState(false)
@@ -94,6 +96,16 @@ export function ErrorExplainerCard({
           {explanation.docsLabel}
           <ExternalLinkIcon />
         </button>
+        {onAskAiFix && (
+          <button
+            type="button"
+            className="ghost-button tiny explainer-ai-fix"
+            onClick={() => onAskAiFix(text)}
+          >
+            <SparkIcon />
+            Fix with AI
+          </button>
+        )}
       </footer>
     </section>
   )

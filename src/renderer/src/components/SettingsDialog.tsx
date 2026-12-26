@@ -42,6 +42,7 @@ interface SettingsDialogProps {
   effectiveTheme: ThemeId
   cwd: string
   missingTypes: string[]
+  online?: boolean
   onClose: () => void
   onSettingsChange: (patch: Partial<EditorSettings>) => void
   onAddEnv: () => void
@@ -120,6 +121,7 @@ export function SettingsDialog({
   effectiveTheme,
   cwd,
   missingTypes,
+  online = true,
   onClose,
   onSettingsChange,
   onAddEnv,
@@ -149,6 +151,14 @@ export function SettingsDialog({
   if (!open) return null
 
   const checkUpdates = async () => {
+    if (!online) {
+      setUpdateMessage(
+        'You are offline. Update checks need an internet connection; local work continues normally.'
+      )
+      setUpdateUrl(null)
+      setUpdateResult(null)
+      return
+    }
     setUpdateBusy(true)
     setUpdateMessage(null)
     setUpdateUrl(null)
@@ -197,6 +207,12 @@ export function SettingsDialog({
         </nav>
 
         <div className="settings-content">
+          {!online && (
+            <div className="settings-offline-banner" role="status">
+              You are offline. Editing, runs, history, snapshots, exports and backups still work;
+              npm installs, cloud AI and update checks need a connection.
+            </div>
+          )}
           {section === 'general' && (
             <div className="settings-section">
               <SectionHead
@@ -228,6 +244,12 @@ export function SettingsDialog({
                   onChange={(value) => onSettingsChange({ confirmClose: value })}
                   label="Confirm Close"
                   description="Ask before closing a tab that contains code."
+                />
+                <Toggle
+                  checked={settings.autoSave}
+                  onChange={(value) => onSettingsChange({ autoSave: value })}
+                  label="Auto-save files"
+                  description="Automatically write changes back to file-backed tabs after a short delay."
                 />
               </div>
 
@@ -632,6 +654,25 @@ export function SettingsDialog({
                 </label>
               </div>
 
+              <div className="settings-subhead">
+                <h4>Accessibility</h4>
+                <p>High contrast and reduced motion respect your viewing preferences.</p>
+              </div>
+              <div className="settings-group">
+                <Toggle
+                  checked={settings.highContrast}
+                  onChange={(value) => onSettingsChange({ highContrast: value })}
+                  label="High contrast"
+                  description="Strengthen text, borders, focus outlines and status colors for a high-contrast workspace."
+                />
+                <Toggle
+                  checked={settings.reduceMotion}
+                  onChange={(value) => onSettingsChange({ reduceMotion: value })}
+                  label="Reduce motion"
+                  description="Minimize animations and transitions (OS reduced-motion preferences are also honoured)."
+                />
+              </div>
+
               <div className="settings-group">
                 <Toggle
                   checked={settings.showTabBarSingle}
@@ -659,6 +700,7 @@ export function SettingsDialog({
             <AiSettingsPanel
               config={aiConfig}
               hasKey={hasAiKey}
+              online={online}
               onChange={onAiConfigChange}
               onKeyStatusChange={onAiKeyStatusChange}
             />
@@ -670,6 +712,7 @@ export function SettingsDialog({
               npmPath={settings.npmPath}
               npmrc={settings.npmrc}
               missingTypes={missingTypes}
+              online={online}
               onNpmPathChange={(value) => onSettingsChange({ npmPath: value })}
               onNpmrcChange={(value) => onSettingsChange({ npmrc: value })}
               onPackagesChanged={onPackagesChanged}

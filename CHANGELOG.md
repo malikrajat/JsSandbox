@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Phase 9 Growth wave (8 features):**
+  - **Explain this run (AI-02)** — Console **Explain run**, the assistant chip,
+    Actions menu and command palette send structured run evidence (status,
+    runtime, duration, code, console output, timeline, marker, tests and
+    benchmarks) and display the explanation in the assistant.
+  - **Fix from error + verify (AI-03)** — **Fix with AI** on the error explainer
+    and in the command palette requests a complete patch, shows it as an inline
+    diff, and after accepting/applying reruns the snippet with a verified or
+    still-failing banner and the resulting error.
+  - **Privacy guard (AI-08)** — every AI request is redacted before sending:
+    enabled Secret environment values and common token patterns (provider API
+    keys, GitHub/AWS/Slack/Google keys, JWTs, Authorization headers, quoted
+    credential assignments) become `[REDACTED]`; the assistant shows findings,
+    offers **Preview payload**, and opens the exact redacted JSON payload for
+    confirmation whenever secrets are detected. API keys remain backend-only.
+  - **Multi-file tabs on disk (PRJ-01)** — file-backed tabs track dirty state
+    with a tab dot, opt-in **Auto-save files** debounces writes, and external
+    disk changes are detected on focus/visibility and polling (clean tabs reload
+    automatically; dirty tabs confirm before discarding local edits). Closing a
+    dirty file tab warns even when close confirmation is off.
+  - **Embed snippet/iframe (SHR-03)** — Tools → Embed Snippet builds a
+    self-contained sandboxed `<iframe srcdoc>` document for the compiled browser
+    snippet with no external requests; the dialog previews it live with captured
+    console output and copies the embed code (also in the command palette).
+  - **Guided tours (LRN-01)** — a six-step interactive tour highlights the
+    editor, Run, Console toolbar, Run history, AI assistant and menu/palette;
+    fresh profiles see a dismissible status-bar **Take a tour** invite and
+    Help → Take a Guided Tour / the command palette start it anytime.
+  - **High contrast and reduced motion (UX-05)** — Settings → Appearance adds
+    persisting **High contrast** and **Reduce motion** toggles applied through
+    root data attributes and CSS overrides (including focus outlines and
+    forced-colors support alongside the OS `prefers-reduced-motion` handling).
+  - **Offline indicator and guarantees (TRU-06)** — `useOnlineStatus` drives a
+    status-bar Online/Offline chip that opens an offline guarantees dialog;
+    AI drawer/settings, NPM panel and Settings show offline notices; automatic
+    update checks skip the network while offline and manual checks explain why.
+- New Growth-wave library tests for privacy/AI payload redaction, run
+  evidence prompts, file dirty/external-change decisions, embed HTML/snippet
+  generation, tour state and accessibility/offline helpers (28 JS tests total),
+  plus `scripts/check-growth-wave.mjs` end-to-end coverage (mock AI server and
+  temp file).
 - **Phase 8 Proof wave (12 features):**
   - **Test & Benchmark Lab (SIG-05)** — inline `test()`/`it()`/`describe()`/
     `expect()` and `bench()` harnesses in Node.js and Browser; Console Tests and
@@ -118,6 +159,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The assistant can now explain the current run or fix an error using the
+  captured run evidence, and every request goes through the privacy guard with
+  an optional exact payload preview; offline state is shown in the status bar
+  and network-dependent panels.
+- Settings → Appearance adds High contrast and Reduce motion; Settings →
+  General adds Auto-save files; file-backed tabs show dirty markers and react to
+  external disk changes.
+- README documents the Growth-wave workflows, privacy guard scope, offline
+  guarantees, embed limitations and local-storage behavior.
 - Compiler instrumentation now rewrites direct `test()`/`it()`/`bench()` calls
   with their source line numbers so Run current and gutter markers target the
   exact declaration; the Node.js and Browser runners emit structured lab events
@@ -154,6 +204,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- AI requests now pass through a privacy guard that redacts enabled Secret
+  environment values and common token patterns before sending, shows redaction
+  findings, and opens the exact redacted JSON payload for confirmation when
+  secrets are detected (also available from **Preview payload**). Redaction is
+  best-effort pattern/substring and not a guarantee against encoded or unknown
+  secret formats; review the payload before sending sensitive material.
 - Secret redaction now also walks structured value-inspector graphs, and
   version-2 `.jssandbox` snapshots always write secret environment values as
   `[REDACTED]` (secret placeholders import disabled unless a matching local

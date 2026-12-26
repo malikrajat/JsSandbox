@@ -26,12 +26,15 @@ import { BugCapsuleDialog } from './components/BugCapsuleDialog'
 import { CapsuleImportDialog } from './components/CapsuleImportDialog'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { ConsolePane, type ConsoleView, type SnapshotBadgeStatus } from './components/ConsolePane'
+import { EmbedDialog } from './components/EmbedDialog'
 import {
   EditorPane,
   IGNORED_INLINE_CODES,
   markerCode,
   type TestGutterMarker
 } from './components/EditorPane'
+import { GuidedTour } from './components/GuidedTour'
+import { OfflineInfoDialog } from './components/OfflineInfoDialog'
 import { QuickOpen, type QuickOpenItem } from './components/QuickOpen'
 import { RunsPanel } from './components/RunsPanel'
 import { RuntimeMatrixDialog } from './components/RuntimeMatrixDialog'
@@ -45,6 +48,7 @@ import { UpdatePrompt } from './components/UpdatePrompt'
 import { useAiConfig } from './hooks/useAiConfig'
 import { useBenchBaselines } from './hooks/useBenchBaselines'
 import { useEnvVars } from './hooks/useEnvVars'
+import { useOnlineStatus } from './hooks/useOnlineStatus'
 import { usePackageTypes } from './hooks/usePackageTypes'
 import { useRecentFiles } from './hooks/useRecentFiles'
 import { useRunHistory } from './hooks/useRunHistory'
@@ -60,6 +64,7 @@ import {
   settingsPatchFromCapsule,
   type BugCapsule
 } from './lib/capsule'
+import { accessibilityDataset } from './lib/accessibility'
 import {
   applyBackupArchive,
   buildBackupArchive,
@@ -67,7 +72,9 @@ import {
   type BackupArchive,
   type BackupSummary
 } from './lib/backup'
+import { buildEmbedSnippet } from './lib/embed'
 import { buildStandaloneHtml } from './lib/exportHtml'
+import { externalFileDecision, isTabDirty } from './lib/files'
 import { formatSnippet } from './lib/format'
 import { runIsolated, type IsolatedRunResult } from './lib/headlessRun'
 import {
@@ -83,7 +90,15 @@ import {
   skippedPinCheck,
   type PinCheckResult
 } from './lib/regression'
+import {
+  buildExplainRunRequest,
+  buildFixErrorRequest,
+  firstRunError,
+  formatRunEvidence,
+  type RunEvidenceInput
+} from './lib/runContext'
 import { compareSnapshot, snapshotFromRun } from './lib/snapshot'
+import { createTourState, shouldAutoStartTour, TOURS_KEY } from './lib/tours'
 import {
   PROJECT_DOCS_URL,
   PROJECT_ISSUES_URL,
@@ -99,6 +114,8 @@ import {
   THEMES,
   getAiProvider,
   isLightTheme,
+  type AssistantRequest,
+  type AssistantVerification,
   type ConsoleEntry,
   type RunRecord,
   type ThemeId,
@@ -308,6 +325,24 @@ export default function App() {
   } | null>(null)
   const [snapshotsOpen, setSnapshotsOpen] = useState(false)
   const [matrixOpen, setMatrixOpen] = useState(false)
+  const [offlineOpen, setOfflineOpen] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
+  const [showTourInvite, setShowTourInvite] = useState(false)
+  const [embedPreview, setEmbedPreview] = useState<{
+    title: string
+    snippet: string
+    documentHtml: string
+    compiledCode: string
+  } | null>(null)
+  const [assistantRequest, setAssistantRequest] = useState<AssistantRequest | null>(null)
+  const [aiVerification, setAiVerification] = useState<AssistantVerification | null>(null)
+  const online = useOnlineStatus()
+  const [autoTourCandidate] = useState(() => {
+    const hasPriorData =
+      Boolean(readString('jssandbox:tabs.v2', '')) ||
+      Boolean(readString('jssandbox:settings.v1', ''))
+    return shouldAutoStartTour(readString(TOURS_KEY, ''), hasPriorData)
+  })
   const [pendingBackup, setPendingBackup] = useState<{
     archive: BackupArchive
     summary: BackupSummary
@@ -326,6 +361,9 @@ export default function App() {
   }, [])
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true
+  )
+  const [systemReduceMotion, setSystemReduceMotion] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   )
 
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -346,6 +384,10 @@ export default function App() {
   const recordedRunRef = useRef('')
   const crashRestoreAttemptedRef = useRef(false)
   const skipTabClearRef = useRef(false)
+  const savingPathsRef = useRef<Set<string>>(new Set())
+  const externalSeenRef = useRef<Map<string, string>>(new Map())
+  const externalCheckingRef = useRef(false)
+  const verifyPendingRef = useRef(false)
 
   const {
     entries,
@@ -516,9 +558,26 @@ export default function App() {
     return () => media.removeEventListener?.('change', listener)
   }, [])
 
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const listener = (event: MediaQueryListEvent) => setSystemReduceMotion(event.matches)
+    setSystemReduceMotion(media.matches)
+    media.addEventListener?.('change', listener)
+    return () => media.removeEventListener?.('change', listener)
+  }, [])
+
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = effectiveTheme
   }, [effectiveTheme])
+
+  useLayoutEffect(() => {
+    const dataset = accessibilityDataset(
+      { highContrast: settings.highContrast, reduceMotion: settings.reduceMotion },
+      systemReduceMotion
+    )
+    document.documentElement.dataset.highContrast = dataset.highContrast
+    document.documentElement.dataset.reduceMotion = dataset.reduceMotion
+  }, [settings.highContrast, settings.reduceMotion, systemReduceMotion])
 
   const showToast = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
@@ -534,6 +593,34 @@ export default function App() {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!autoTourCandidate) return
+    const timer = window.setTimeout(() => setShowTourInvite(true), 1200)
+    return () => window.clearTimeout(timer)
+  }, [autoTourCandidate])
+
+  const saveTourState = useCallback((completed: boolean) => {
+    writeJson(TOURS_KEY, createTourState(completed))
+  }, [])
+
+  const startTour = useCallback(() => {
+    setShowTourInvite(false)
+    setTourOpen(true)
+  }, [])
+
+  const closeTour = useCallback(
+    (completed: boolean) => {
+      setTourOpen(false)
+      saveTourState(completed)
+    },
+    [saveTourState]
+  )
+
+  const dismissTourInvite = useCallback(() => {
+    setShowTourInvite(false)
+    saveTourState(false)
+  }, [saveTourState])
 
   const runEditorCommand = useCallback((command: EditorMenuCommand) => {
     const editor = window.__jssandboxMonaco?.editor.getEditors()[0]
@@ -603,8 +690,10 @@ export default function App() {
         language: languageFromPath(file.path),
         runtime: settings.defaultRuntime,
         preview: settings.defaultRuntime !== 'node',
-        filePath: file.path
+        filePath: file.path,
+        savedCode: file.content
       })
+      externalSeenRef.current.set(file.path, file.content)
       addRecentFile(file.path)
       showToast(`Opened ${file.name}`)
     } catch (error) {
@@ -623,7 +712,8 @@ export default function App() {
           content: activeTab.code
         })
         if (!result) return
-        updateActive({ filePath: result.path, name: result.name })
+        externalSeenRef.current.set(result.path, activeTab.code)
+        updateActive({ filePath: result.path, name: result.name, savedCode: activeTab.code })
         addRecentFile(result.path)
         showToast(`Saved ${result.name}`)
       } catch (error) {
@@ -632,6 +722,100 @@ export default function App() {
     },
     [activeTab, addRecentFile, showToast, updateActive]
   )
+
+  useEffect(() => {
+    if (!settings.autoSave) return
+    const dirtyTabs = tabs.filter((tab) => tab.filePath && isTabDirty(tab))
+    if (dirtyTabs.length === 0) return
+    const timer = window.setTimeout(() => {
+      for (const tab of dirtyTabs) {
+        const path = tab.filePath
+        if (!path) continue
+        savingPathsRef.current.add(path)
+        void window.jssandbox
+          .saveFile({
+            path,
+            suggestedName: baseName(path),
+            content: tab.code
+          })
+          .then((result) => {
+            if (!result) return
+            externalSeenRef.current.set(result.path, tab.code)
+            updateTab(tab.id, { savedCode: tab.code, name: result.name })
+          })
+          .catch((error) => {
+            showToast(
+              `Auto-save failed for ${tab.name}: ${error instanceof Error ? error.message : String(error)}`,
+              'error'
+            )
+          })
+          .finally(() => {
+            savingPathsRef.current.delete(path)
+          })
+      }
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [settings.autoSave, showToast, tabs, updateTab])
+
+  const checkExternalChanges = useCallback(async () => {
+    if (externalCheckingRef.current) return
+    externalCheckingRef.current = true
+    try {
+      for (const tab of tabs) {
+        if (!tab.filePath || savingPathsRef.current.has(tab.filePath)) continue
+        let file
+        try {
+          file = await window.jssandbox.readFilePath(tab.filePath)
+        } catch {
+          continue
+        }
+        const decision = externalFileDecision(tab.code, tab.savedCode, file.content)
+        if (decision === 'unchanged') continue
+        if (decision === 'sync') {
+          externalSeenRef.current.set(tab.filePath, file.content)
+          updateTab(tab.id, { savedCode: file.content })
+          continue
+        }
+        if (externalSeenRef.current.get(tab.filePath) === file.content) continue
+        externalSeenRef.current.set(tab.filePath, file.content)
+        if (decision === 'reload') {
+          updateTab(tab.id, { code: file.content, savedCode: file.content })
+          showToast(`Reloaded ${tab.name} from disk.`)
+          continue
+        }
+        const confirmed = await confirmDialog(
+          `"${tab.name}" changed on disk and has unsaved edits. Reload and discard your local changes?`,
+          { title: 'JsSandbox', kind: 'warning' }
+        ).catch(() => false)
+        if (confirmed) {
+          updateTab(tab.id, { code: file.content, savedCode: file.content })
+          showToast(`Reloaded ${tab.name} from disk.`)
+        } else {
+          showToast(`Kept local changes for ${tab.name}; Save will overwrite the file on disk.`)
+        }
+      }
+    } finally {
+      externalCheckingRef.current = false
+    }
+  }, [showToast, tabs, updateTab])
+
+  useEffect(() => {
+    const run = () => void checkExternalChanges()
+    const startupTimer = window.setTimeout(run, 1200)
+    const interval = window.setInterval(run, 5000)
+    const onFocus = () => void checkExternalChanges()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void checkExternalChanges()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearTimeout(startupTimer)
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [checkExternalChanges])
 
   const nudgeFontSize = useCallback(
     (delta: number) => {
@@ -689,6 +873,15 @@ export default function App() {
   const checkForUpdates = useCallback(
     async (options?: { manual?: boolean }): Promise<UpdateCheckResult | null> => {
       if (updateCheckBusyRef.current) return null
+      if (!online) {
+        if (options?.manual) {
+          showToast(
+            'You are offline. Update checks need an internet connection; local work continues normally.',
+            'error'
+          )
+        }
+        return null
+      }
       updateCheckBusyRef.current = true
       try {
         const result = await window.jssandbox.checkUpdates(settings.updateFeed.trim() || undefined)
@@ -735,11 +928,11 @@ export default function App() {
         updateCheckBusyRef.current = false
       }
     },
-    [presentUpdate, settings.updateFeed, showToast]
+    [online, presentUpdate, settings.updateFeed, showToast]
   )
 
   useEffect(() => {
-    if (!appInfo || !settings.autoUpdates) {
+    if (!online || !appInfo || !settings.autoUpdates) {
       autoUpdateKeyRef.current = ''
       return
     }
@@ -752,7 +945,7 @@ export default function App() {
       void checkForUpdates()
     }, AUTO_UPDATE_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [appInfo, settings.autoUpdates, checkForUpdates])
+  }, [appInfo, online, settings.autoUpdates, checkForUpdates])
 
   useEffect(() => {
     return window.jssandbox.onUpdateDownloadProgress((progress) => {
@@ -1031,6 +1224,100 @@ export default function App() {
   }, [execute])
 
   useEffect(() => {
+    if (!verifyPendingRef.current) return
+    if (state === 'running' || state === 'idle') return
+    verifyPendingRef.current = false
+    const errorMessage = firstRunError(entries)
+    if (state === 'success' && !errorMessage) {
+      setAiVerification({
+        status: 'passed',
+        message: 'Rerun completed without errors. The error is gone.'
+      })
+    } else {
+      setAiVerification({
+        status: 'failed',
+        message: 'The rerun still reported an error.',
+        detail: errorMessage ?? marker?.message
+      })
+    }
+  }, [entries, marker, state])
+
+  const buildCurrentRunEvidence = useCallback(
+    (): RunEvidenceInput => ({
+      code: activeTab.code,
+      language: activeTab.language,
+      runtime: activeTab.runtime,
+      status: state === 'success' || state === 'error' || state === 'running' ? state : 'idle',
+      durationMs,
+      cwd,
+      entries,
+      timeline,
+      marker,
+      tests: labTests,
+      benches: labBenches
+    }),
+    [
+      activeTab.code,
+      activeTab.language,
+      activeTab.runtime,
+      cwd,
+      durationMs,
+      entries,
+      labBenches,
+      labTests,
+      marker,
+      state,
+      timeline
+    ]
+  )
+
+  const handleExplainRun = useCallback(() => {
+    const request = buildExplainRunRequest(buildCurrentRunEvidence())
+    setAssistantRequest({
+      id: newId(),
+      kind: 'explain',
+      prompt: request.prompt,
+      context: request.context
+    })
+    setAiVerification(null)
+    setAssistantOpen(true)
+  }, [buildCurrentRunEvidence])
+
+  const handleFixWithAi = useCallback(
+    (errorText: string) => {
+      const request = buildFixErrorRequest(buildCurrentRunEvidence(), errorText)
+      setAssistantRequest({
+        id: newId(),
+        kind: 'fix',
+        prompt: request.prompt,
+        context: request.context
+      })
+      setAiVerification(null)
+      setAssistantOpen(true)
+    },
+    [buildCurrentRunEvidence]
+  )
+
+  const handleVerifyAiFix = useCallback(() => {
+    if (!cwd || !activeTab.code.trim()) {
+      verifyPendingRef.current = false
+      setAiVerification({
+        status: 'failed',
+        message: 'Could not verify the fix because there is no runnable code or working directory.'
+      })
+      return
+    }
+    setAiVerification({
+      status: 'running',
+      message: 'Re-running the snippet to verify the fix…'
+    })
+    verifyPendingRef.current = true
+    window.setTimeout(() => {
+      void executeRef.current({ force: true })
+    }, 100)
+  }, [activeTab.code, cwd])
+
+  useEffect(() => {
     if (!settings.autoRun || !cwd || !activeTab.code.trim()) return
     if (lastRunKey.current === runKey) return
 
@@ -1093,14 +1380,19 @@ export default function App() {
     (id: string) => {
       if (tabs.length <= 1) return
       const tab = tabs.find((entry) => entry.id === id)
-      if (!settings.confirmClose || !tab?.code.trim()) {
+      const dirty = tab ? isTabDirty(tab) : false
+      const needsConfirm = !!tab && !!tab.code.trim() && (settings.confirmClose || dirty)
+      if (!needsConfirm) {
         closeTab(id)
         return
       }
-      void confirmDialog(`Close "${tab.name}"?`, {
-        title: 'JsSandbox',
-        kind: 'warning'
-      })
+      void confirmDialog(
+        dirty ? `Close "${tab.name}" with unsaved changes?` : `Close "${tab.name}"?`,
+        {
+          title: 'JsSandbox',
+          kind: 'warning'
+        }
+      )
         .then((confirmed) => {
           if (confirmed) closeTab(id)
         })
@@ -1123,7 +1415,10 @@ export default function App() {
         paletteOpen ||
         quickOpenOpen ||
         snapshotsOpen ||
-        matrixOpen
+        matrixOpen ||
+        offlineOpen ||
+        tourOpen ||
+        embedPreview !== null
       ) {
         return
       }
@@ -1323,6 +1618,7 @@ export default function App() {
     cancel,
     capsuleOpen,
     clear,
+    embedPreview,
     handleCloseTab,
     handleFormat,
     handleOpenFile,
@@ -1330,6 +1626,7 @@ export default function App() {
     handleToggleMagicComment,
     matrixOpen,
     nudgeFontSize,
+    offlineOpen,
     openSettings,
     paletteOpen,
     pendingBackup,
@@ -1343,6 +1640,7 @@ export default function App() {
     snapshotsOpen,
     snippetsOpen,
     tabs,
+    tourOpen,
     updateOpen,
     updateSettings
   ])
@@ -1560,8 +1858,10 @@ export default function App() {
           language: languageFromPath(file.path),
           runtime: settings.defaultRuntime,
           preview: settings.defaultRuntime !== 'node',
-          filePath: file.path
+          filePath: file.path,
+          savedCode: file.content
         })
+        externalSeenRef.current.set(file.path, file.content)
         addRecentFile(file.path)
         showToast(`Opened ${file.name}`)
       } catch (error) {
@@ -2156,6 +2456,34 @@ export default function App() {
     }
   }, [activeTab, addRecentFile, cwd, showToast])
 
+  const handleEmbedSnippet = useCallback(async () => {
+    if (!activeTab.code.trim()) {
+      showToast('Nothing to embed yet.', 'error')
+      return
+    }
+    try {
+      const compiled = await window.jssandbox.compile({
+        code: activeTab.code,
+        language: activeTab.language,
+        cwd,
+        runtime: 'browser'
+      })
+      if (!compiled.ok || !compiled.code) {
+        showToast(compiled.error?.text ?? 'Could not compile this snippet for embed.', 'error')
+        return
+      }
+      const built = buildEmbedSnippet({ title: activeTab.name, compiledCode: compiled.code })
+      setEmbedPreview({
+        title: activeTab.name,
+        snippet: built.snippet,
+        documentHtml: built.documentHtml,
+        compiledCode: compiled.code
+      })
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }, [activeTab, cwd, showToast])
+
   const menuProps = {
     isMac: !!isMac,
     currentTheme: settings.theme,
@@ -2196,6 +2524,10 @@ export default function App() {
       runBenchmarks,
       runMatrix: openRuntimeMatrix,
       copyRunMarkdown: () => void handleCopyRunMarkdown(),
+      explainRun: handleExplainRun,
+      embedSnippet: () => void handleEmbedSnippet(),
+      startTour,
+      showOffline: () => setOfflineOpen(true),
 
       openPackages: () => openSettings('packages'),
       openEnvironment: () => openSettings('environment'),
@@ -2314,6 +2646,48 @@ export default function App() {
       group: 'Share',
       keywords: 'markdown export clipboard',
       run: () => void handleCopyRunMarkdown()
+    },
+    {
+      id: 'embed-snippet',
+      title: 'Generate embed code',
+      group: 'Share',
+      keywords: 'embed iframe html share docs blog portfolio',
+      run: () => void handleEmbedSnippet()
+    },
+    {
+      id: 'ai-explain-run',
+      title: 'AI: Explain this run',
+      group: 'AI',
+      keywords: 'explain output error timeline assistant',
+      run: handleExplainRun
+    },
+    {
+      id: 'ai-fix-error',
+      title: 'AI: Fix last error and verify',
+      group: 'AI',
+      keywords: 'fix error patch rerun verify assistant',
+      run: () => {
+        const error = firstRunError(entries)
+        if (!error) {
+          showToast('No error in the current output to fix.', 'error')
+          return
+        }
+        handleFixWithAi(error)
+      }
+    },
+    {
+      id: 'guided-tour',
+      title: 'Start guided tour',
+      group: 'Help',
+      keywords: 'onboarding tutorial walkthrough tour help',
+      run: startTour
+    },
+    {
+      id: 'offline-info',
+      title: 'Offline & local-first guarantees',
+      group: 'Help',
+      keywords: 'offline network local privacy guarantees backup',
+      run: () => setOfflineOpen(true)
     },
     {
       id: 'copy-lab-report',
@@ -2715,6 +3089,8 @@ export default function App() {
                 onRemoveEntries={removeEntries}
                 onTrySuggestion={handleTrySuggestion}
                 onOpenDocs={(url) => void openLink(url)}
+                onAskAiFix={handleFixWithAi}
+                onExplainRun={handleExplainRun}
               />
 
               {runtime === 'browser' && (
@@ -2818,7 +3194,12 @@ export default function App() {
           envCount={envCount}
           envProfiles={envProfiles}
           activeProfileId={activeProfileId}
+          online={online}
+          showTourInvite={showTourInvite && !tourOpen}
           onProfileChange={setActiveProfile}
+          onShowOffline={() => setOfflineOpen(true)}
+          onStartTour={startTour}
+          onDismissTourInvite={dismissTourInvite}
           typePackages={packageTypes.packages}
           typeMissing={packageTypes.missing}
           typeTruncated={packageTypes.truncated}
@@ -2853,6 +3234,7 @@ export default function App() {
         effectiveTheme={effectiveTheme}
         cwd={cwd}
         missingTypes={packageTypes.missing}
+        online={online}
         onClose={() => setSettingsOpen(false)}
         onSettingsChange={updateSettings}
         onAddEnv={addEnv}
@@ -2876,10 +3258,17 @@ export default function App() {
         config={aiConfig}
         hasKey={aiReady}
         canUndo={!!aiUndo}
+        online={online}
+        secretValues={secretValues}
+        request={assistantRequest}
+        verification={aiVerification}
         onClose={() => setAssistantOpen(false)}
         onOpenSettings={() => openSettings('ai')}
         onInsert={handleInsertAiCode}
         onUndo={handleUndoAiEdit}
+        onVerifyApplied={handleVerifyAiFix}
+        onExplainRun={handleExplainRun}
+        onClearVerification={() => setAiVerification(null)}
         getDiagnostics={readEditorDiagnostics}
       />
 
@@ -2979,6 +3368,23 @@ export default function App() {
         items={quickOpenItems}
         onClose={() => setQuickOpenOpen(false)}
       />
+
+      <EmbedDialog
+        open={embedPreview !== null}
+        title={embedPreview?.title ?? ''}
+        snippet={embedPreview?.snippet ?? ''}
+        documentHtml={embedPreview?.documentHtml ?? ''}
+        compiledCode={embedPreview?.compiledCode ?? ''}
+        onClose={() => setEmbedPreview(null)}
+      />
+
+      <OfflineInfoDialog
+        open={offlineOpen}
+        online={online}
+        onClose={() => setOfflineOpen(false)}
+      />
+
+      <GuidedTour open={tourOpen} onClose={closeTour} />
 
       {toast && (
         <div className={`app-toast ${toast.tone === 'error' ? 'is-error' : ''}`} role="status">

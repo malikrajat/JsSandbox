@@ -34,6 +34,10 @@ export interface MainMenuActions {
   runBenchmarks: () => void
   runMatrix: () => void
   copyRunMarkdown: () => void
+  explainRun: () => void
+  embedSnippet: () => void
+  startTour: () => void
+  showOffline: () => void
 
   openPackages: () => void
   openEnvironment: () => void
@@ -311,7 +315,8 @@ export function MainMenu({
           { type: 'item', label: 'Run Tests', run: actions.runTests },
           { type: 'item', label: 'Run Benchmarks', run: actions.runBenchmarks },
           { type: 'item', label: 'Run Runtime Matrix', run: actions.runMatrix },
-          { type: 'item', label: 'Copy Run as Markdown', run: actions.copyRunMarkdown }
+          { type: 'item', label: 'Copy Run as Markdown', run: actions.copyRunMarkdown },
+          { type: 'item', label: 'Explain This Run with AI', run: actions.explainRun }
         ]
 
       case 'tools':
@@ -335,6 +340,7 @@ export function MainMenu({
           { type: 'item', label: 'Import Bug Capsule / Snapshot', run: actions.importCapsule },
           { type: 'item', label: 'Export Workspace Snapshot', run: actions.exportSnapshot },
           { type: 'item', label: 'Export Standalone HTML', run: actions.exportHtml },
+          { type: 'item', label: 'Embed Snippet / Iframe', run: actions.embedSnippet },
           SEPARATOR,
           { type: 'item', label: 'Export All Data', run: actions.exportData },
           { type: 'item', label: 'Import Data Backup', run: actions.importData },
@@ -429,11 +435,10 @@ export function MainMenu({
           SEPARATOR,
           { type: 'item', label: 'Sponsor JsSandbox on GitHub', run: actions.sponsor },
           SEPARATOR,
-          {
-            type: 'item',
-            label: 'Copy Debug Log to Clipboard',
-            run: actions.copyDebugLog
-          },
+          { type: 'item', label: 'Take a Guided Tour', run: actions.startTour },
+          { type: 'item', label: 'Offline & Local-first Guarantees', run: actions.showOffline },
+          SEPARATOR,
+          { type: 'item', label: 'Copy Debug Log to Clipboard', run: actions.copyDebugLog },
           SEPARATOR,
           { type: 'item', label: 'Check for Updates', run: actions.checkForUpdates },
           SEPARATOR,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Runtime } from '../../../shared/types'
 import type { Tab } from '../types'
 import { RUNTIME_LABELS } from '../types'
+import { isTabDirty } from '../lib/files'
 import { CloseIcon, PlusIcon } from './icons'
 
 interface TabStripProps {
@@ -99,6 +100,7 @@ export function TabStrip({
       <div className="tab-list" role="tablist" aria-label="Open snippets" ref={stripRef}>
         {tabs.map((tab, index) => {
           const active = tab.id === activeId
+          const dirty = isTabDirty(tab)
           return (
             <div
               key={tab.id}
@@ -110,8 +112,9 @@ export function TabStrip({
               aria-controls="editor-panel"
               tabIndex={active ? 0 : -1}
               data-active={active}
-              className={`tab ${active ? 'is-active' : ''} tab-${tab.runtime}`}
-              title={`${tab.name} · ${RUNTIME_LABELS[tab.runtime]} · F2 to rename`}
+              data-dirty={dirty ? 'true' : undefined}
+              className={`tab ${active ? 'is-active' : ''} ${dirty ? 'is-dirty' : ''} tab-${tab.runtime}`}
+              title={`${tab.name}${dirty ? ' · Unsaved changes' : ''} · ${RUNTIME_LABELS[tab.runtime]} · F2 to rename`}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => beginRename(tab)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
@@ -146,6 +149,11 @@ export function TabStrip({
                 />
               ) : (
                 <span className="tab-name">{tab.name}</span>
+              )}
+              {dirty && (
+                <span className="tab-dirty" aria-label="Unsaved changes" title="Unsaved changes">
+                  •
+                </span>
               )}
               {tabs.length > 1 && (
                 <button

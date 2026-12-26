@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AiConfig, AiChatMessage, Tab } from '../types'
+import type { AiChatRequest } from '../../../shared/types'
+import type {
+  AiConfig,
+  AiChatMessage,
+  AssistantRequest,
+  AssistantRequestKind,
+  AssistantVerification,
+  Tab
+} from '../types'
 import { LANGUAGE_LABELS, getAiProvider } from '../types'
 import { applyHunks, diffHunks, diffStats } from '../lib/diff'
+import { redactAiRequest, type SecretFinding } from '../lib/privacy'
 import { newId } from '../lib/storage'
-import { CloseIcon, SettingsIcon, SparkIcon, TrashIcon } from './icons'
+import { AiPayloadPreviewDialog } from './AiPayloadPreviewDialog'
+import { CloseIcon, EyeIcon, SettingsIcon, SparkIcon, TrashIcon } from './icons'
 
 interface AssistantPanelProps {
   open: boolean
@@ -11,11 +21,34 @@ interface AssistantPanelProps {
   config: AiConfig
   hasKey: boolean
   canUndo?: boolean
+  online?: boolean
+  secretValues?: string[]
+  request?: AssistantRequest | null
+  verification?: AssistantVerification | null
   onClose: () => void
   onOpenSettings: () => void
   onInsert: (code: string, mode: 'replace' | 'append', tabId?: string) => void
   onUndo?: () => void
+  onVerifyApplied?: (tabId: string) => void
+  onExplainRun?: () => void
+  onClearVerification?: () => void
   getDiagnostics?: () => string
+}
+
+interface SendOptions {
+  kind?: AssistantRequestKind
+  extraContext?: string
+  skipDefaultContext?: boolean
+  forceEdit?: boolean
+}
+
+interface BuiltRequest {
+  prompt: string
+  request: AiChatRequest
+  findings: SecretFinding[]
+  total: number
+  wantsEdit: boolean
+  kind: AssistantRequestKind
 }
 
 const SUGGESTIONS = [
@@ -98,10 +131,17 @@ export function AssistantPanel({
   config,
   hasKey,
   canUndo = false,
+  online = true,
+  secretValues = [],
+  request,
+  verification,
   onClose,
   onOpenSettings,
   onInsert,
   onUndo,
+  onVerifyApplied,
+  onExplainRun,
+  onClearVerification,
   getDiagnostics
 }: AssistantPanelProps) {
   const [messages, setMessages] = useState<AiChatMessage[]>([])
@@ -112,8 +152,15 @@ export function AssistantPanel({
   const [insertedId, setInsertedId] = useState<string | null>(null)
   const [autoAppliedId, setAutoAppliedId] = useState<string | null>(null)
   const [rejectedHunks, setRejectedHunks] = useState<Record<string, number[]>>({})
+  const [fixMessageIds, setFixMessageIds] = useState<Set<string>>(() => new Set())
+  const [preview, setPreview] = useState<{ built: BuiltRequest; pending: boolean } | null>(null)
+  const [lastPrivacy, setLastPrivacy] = useState<{ findings: SecretFinding[]; total: number } | null>(
+    null
+  )
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const handledRequestRef = useRef('')
+  const sendRef = useRef<((text?: string, options?: SendOptions) => Promise<void>) | null>(null)
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
@@ -139,6 +186,18 @@ export function AssistantPanel({
     [messages]
   )
 
+  useEffect(() => {
+    if (!open || !request) return
+    if (handledRequestRef.current === request.id) return
+    handledRequestRef.current = request.id
+    void sendRef.current?.(request.prompt, {
+      kind: request.kind ?? 'default',
+      extraContext: request.context,
+      skipDefaultContext: true,
+      forceEdit: request.kind === 'fix'
+    })
+  }, [open, request])
+
   if (!open) return null
 
   const markInserted = (id: string) => {
@@ -148,28 +207,30 @@ export function AssistantPanel({
     }, 1_600)
   }
 
-  const send = async (text?: string) => {
-    const prompt = (text ?? input).trim()
-    if (!prompt || busy) return
-    if (!hasKey) {
-      onOpenSettings()
-      return
-    }
-
+  const buildRequest = (prompt: string, options?: SendOptions): BuiltRequest => {
     const provider = getAiProvider(config.provider)
-    const wantsEdit = includeCode && isEditRequest(prompt) && !!tab.code.trim()
+    const kind = options?.kind ?? 'default'
+    const wantsEdit =
+      kind === 'explain'
+        ? false
+        : kind === 'fix' ||
+          (includeCode && (options?.forceEdit || isEditRequest(prompt)) && !!tab.code.trim())
     const contextParts: string[] = []
 
-    if (includeCode && tab.code.trim()) {
-      contextParts.push(
-        `Current ${LANGUAGE_LABELS[tab.language]} code:\n\`\`\`${EXTENSIONS[tab.language]}\n${tab.code}\n\`\`\``
-      )
-    }
+    if (options?.extraContext) {
+      contextParts.push(options.extraContext)
+    } else if (!options?.skipDefaultContext) {
+      if (includeCode && tab.code.trim()) {
+        contextParts.push(
+          `Current ${LANGUAGE_LABELS[tab.language]} code:\n\`\`\`${EXTENSIONS[tab.language]}\n${tab.code}\n\`\`\``
+        )
+      }
 
-    if (includeCode) {
-      const diagnostics = getDiagnostics?.().trim()
-      if (diagnostics) {
-        contextParts.push(`Current editor errors and warnings:\n\`\`\`\n${diagnostics}\n\`\`\``)
+      if (includeCode) {
+        const diagnostics = getDiagnostics?.().trim()
+        if (diagnostics) {
+          contextParts.push(`Current editor errors and warnings:\n\`\`\`\n${diagnostics}\n\`\`\``)
+        }
       }
     }
 
@@ -178,41 +239,64 @@ export function AssistantPanel({
       .filter(Boolean)
       .join('\n\n')
 
+    const raw: AiChatRequest = {
+      provider: config.protocol,
+      providerId: config.provider,
+      baseUrl: config.baseUrl,
+      model: config.model,
+      apiKeyRequired: provider.keyRequired,
+      system,
+      messages: [...usableMessages, { role: 'user', content: prompt + context }]
+    }
+    const redacted = redactAiRequest(raw, secretValues)
+    return {
+      prompt,
+      request: redacted.request,
+      findings: redacted.findings,
+      total: redacted.total,
+      wantsEdit,
+      kind
+    }
+  }
+
+  const dispatchSend = async (built: BuiltRequest) => {
+    setPreview(null)
     const userMessage: AiChatMessage = {
       id: newId(),
       role: 'user',
-      content: prompt
+      content: built.prompt
     }
     setMessages((previous) => [...previous, userMessage])
     setInput('')
     setBusy(true)
+    setLastPrivacy(built.total > 0 ? { findings: built.findings, total: built.total } : null)
 
     try {
-      const response = await window.jssandbox.aiChat({
-        provider: config.protocol,
-        providerId: config.provider,
-        baseUrl: config.baseUrl,
-        model: config.model,
-        apiKeyRequired: provider.keyRequired,
-        system,
-        messages: [...usableMessages, { role: 'user', content: prompt + context }]
-      })
+      const response = await window.jssandbox.aiChat(built.request)
 
       const assistantMessage: AiChatMessage = {
         id: newId(),
         role: 'assistant',
         content: response.text
       }
+      if (built.kind === 'fix') {
+        setFixMessageIds((previous) => {
+          const next = new Set(previous)
+          next.add(assistantMessage.id)
+          return next
+        })
+      }
       setMessages((previous) => [...previous, assistantMessage])
 
       // Auto-apply is opt-in. By default the user reviews the returned code and
       // applies it explicitly; every applied edit can be reverted with Undo.
-      if (wantsEdit && autoApply) {
+      if (built.wantsEdit && autoApply) {
         const blocks = extractCodeBlocks(response.text)
         if (blocks.length === 1) {
           onInsert(blocks[0], 'replace', tab.id)
           setAutoAppliedId(assistantMessage.id)
           markInserted(assistantMessage.id)
+          if (built.kind === 'fix') onVerifyApplied?.(tab.id)
         }
       }
     } catch (reason) {
@@ -226,9 +310,44 @@ export function AssistantPanel({
     }
   }
 
+  const send = async (text?: string, options?: SendOptions) => {
+    const prompt = (text ?? input).trim()
+    if (!prompt || busy) return
+    if (!hasKey) {
+      onOpenSettings()
+      return
+    }
+
+    const built = buildRequest(prompt, options)
+    if (built.total > 0) {
+      setPreview({ built, pending: true })
+      return
+    }
+    await dispatchSend(built)
+  }
+  sendRef.current = send
+
+  const openPayloadPreview = () => {
+    const prompt = input.trim()
+    if (!prompt || busy) return
+    if (!hasKey) {
+      onOpenSettings()
+      return
+    }
+    setPreview({ built: buildRequest(prompt), pending: false })
+  }
+
   const insert = (message: AiChatMessage, code: string, mode: 'replace' | 'append') => {
     onInsert(code, mode, tab.id)
     markInserted(message.id)
+    if (fixMessageIds.has(message.id)) {
+      setFixMessageIds((previous) => {
+        const next = new Set(previous)
+        next.delete(message.id)
+        return next
+      })
+      onVerifyApplied?.(tab.id)
+    }
   }
 
   const clearChat = () => {
@@ -236,9 +355,13 @@ export function AssistantPanel({
     setInsertedId(null)
     setAutoAppliedId(null)
     setRejectedHunks({})
+    setFixMessageIds(new Set())
+    setPreview(null)
+    setLastPrivacy(null)
   }
 
   return (
+    <>
     <aside className="assistant-drawer" aria-label="AI assistant">
       <header className="assistant-head">
         <div className="assistant-title">
@@ -281,6 +404,40 @@ export function AssistantPanel({
         </div>
       </header>
 
+      {!online && (
+        <div className="assistant-offline-note" role="status">
+          Offline: cloud AI providers need a connection; local model servers may still work.
+          Local snippets are unaffected.
+        </div>
+      )}
+
+      {verification && (
+        <div className={`assistant-verification is-${verification.status}`} role="status">
+          <div>
+            <strong>
+              {verification.status === 'running'
+                ? 'Verifying fix…'
+                : verification.status === 'passed'
+                  ? 'Fix verified'
+                  : 'Fix still failing'}
+            </strong>
+            <span>{verification.message}</span>
+            {verification.detail && <code>{verification.detail}</code>}
+          </div>
+          {verification.status !== 'running' && onClearVerification && (
+            <button
+              type="button"
+              className="icon-button subtle"
+              onClick={onClearVerification}
+              aria-label="Dismiss verification"
+              title="Dismiss"
+            >
+              <CloseIcon />
+            </button>
+          )}
+        </div>
+      )}
+
       {!hasKey && (
         <div className="assistant-setup">
           <SparkIcon />
@@ -308,6 +465,16 @@ export function AssistantPanel({
               you include.
             </p>
             <div className="assistant-suggestions">
+              {onExplainRun && (
+                <button
+                  type="button"
+                  className="suggestion-chip"
+                  onClick={onExplainRun}
+                  disabled={busy}
+                >
+                  Explain this run
+                </button>
+              )}
               {SUGGESTIONS.map((suggestion) => (
                 <button
                   type="button"
@@ -486,8 +653,28 @@ export function AssistantPanel({
             }
           }}
         />
+        {lastPrivacy && lastPrivacy.total > 0 && (
+          <div className="assistant-privacy-note" role="status">
+            Privacy guard redacted {lastPrivacy.total} potential secret
+            {lastPrivacy.total === 1 ? '' : 's'} before sending
+            {lastPrivacy.findings.length > 0
+              ? ` (${lastPrivacy.findings.map((finding) => `${finding.label} ×${finding.count}`).join(', ')})`
+              : ''}
+            .
+          </div>
+        )}
         <div className="assistant-composer-foot">
           <div className="assistant-composer-options">
+            <button
+              type="button"
+              className="ghost-button tiny assistant-preview-button"
+              onClick={openPayloadPreview}
+              disabled={!hasKey || busy || !input.trim()}
+              title="Inspect the exact redacted request before sending"
+            >
+              <EyeIcon />
+              Preview payload
+            </button>
             <label className="check-row compact">
               <input
                 type="checkbox"
@@ -529,5 +716,17 @@ export function AssistantPanel({
         </div>
       </footer>
     </aside>
+    <AiPayloadPreviewDialog
+      open={preview !== null}
+      request={preview?.built.request ?? null}
+      findings={preview?.built.findings ?? []}
+      total={preview?.built.total ?? 0}
+      pending={preview?.pending ?? false}
+      onClose={() => setPreview(null)}
+      onConfirm={() => {
+        if (preview) void dispatchSend(preview.built)
+      }}
+    />
+    </>
   )
 }

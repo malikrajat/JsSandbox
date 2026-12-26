@@ -38,18 +38,22 @@ function normalizeTab(value: unknown): Tab | null {
     typeof raw.name === 'string' && raw.name.trim()
       ? raw.name.trim().slice(0, 80)
       : 'Snippet'
+  const code = raw.code
+  const filePath =
+    typeof raw.filePath === 'string' && raw.filePath.trim()
+      ? raw.filePath
+      : undefined
 
   return {
     id: raw.id,
     name,
-    code: raw.code,
+    code,
     language: isLanguage(raw.language) ? raw.language : 'javascript',
     runtime,
     preview: typeof raw.preview === 'boolean' ? raw.preview : runtime !== 'node',
-    filePath:
-      typeof raw.filePath === 'string' && raw.filePath.trim()
-        ? raw.filePath
-        : undefined
+    filePath,
+    savedCode:
+      typeof raw.savedCode === 'string' ? raw.savedCode : filePath ? code : undefined
   }
 }
 

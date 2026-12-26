@@ -10,6 +10,7 @@ import { EyeIcon, EyeOffIcon, KeyIcon, RefreshIcon } from './icons'
 interface AiSettingsPanelProps {
   config: AiConfig
   hasKey: boolean
+  online?: boolean
   onChange: (patch: Partial<AiConfig>) => void
   onKeyStatusChange: (hasKey: boolean) => void
 }
@@ -24,6 +25,7 @@ const SECURE_STORAGE_LABEL = IS_WINDOWS
 export function AiSettingsPanel({
   config,
   hasKey,
+  online = true,
   onChange,
   onKeyStatusChange
 }: AiSettingsPanelProps) {
@@ -199,6 +201,13 @@ export function AiSettingsPanel({
           </p>
         </div>
       </div>
+
+      {!online && (
+        <div className="ai-offline-note" role="note">
+          You are offline. Cloud AI providers need a connection; a local model server such as
+          Ollama or LM Studio may still work. Local snippets are unaffected.
+        </div>
+      )}
 
       <div className="field-grid two-column">
         <label className="field">

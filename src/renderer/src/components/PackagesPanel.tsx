@@ -9,6 +9,7 @@ interface PackagesPanelProps {
   npmPath: string
   npmrc: string
   missingTypes: string[]
+  online?: boolean
   onNpmPathChange: (value: string) => void
   onNpmrcChange: (value: string) => void
   onPackagesChanged?: (packages: PackageInfo[]) => void
@@ -27,6 +28,7 @@ export function PackagesPanel({
   npmPath,
   npmrc,
   missingTypes,
+  online = true,
   onNpmPathChange,
   onNpmrcChange,
   onPackagesChanged
@@ -151,6 +153,14 @@ export function PackagesPanel({
           Refresh
         </button>
       </div>
+
+      {!online && (
+        <div className="npm-offline-note" role="note">
+          You are offline. Installing and uninstalling packages needs an internet connection
+          (a reachable local registry/cache may still work). Installed packages and snippets
+          keep working offline.
+        </div>
+      )}
 
       <div className="npmrc-card">
         <div className="npmrc-head">
