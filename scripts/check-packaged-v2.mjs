@@ -92,7 +92,13 @@ await page.waitForTimeout(4_500)
 console.log('\n--- packaged browser ---')
 console.log((await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
 const frame = page.frameLocator('.preview-frame')
-console.log('preview text:', await frame.locator('#packaged-preview').innerText().catch(() => '(missing)'))
+console.log(
+  'preview text:',
+  await frame
+    .locator('#packaged-preview')
+    .innerText()
+    .catch(() => '(missing)')
+)
 await page.screenshot({ path: join(root, 'screenshots', 'packaged-browser.png') })
 
 await page.selectOption('.runtime-select', 'node')
@@ -115,7 +121,10 @@ await page.locator('.modal-settings .modal-head .icon-button').click()
 await page.waitForTimeout(300)
 await setCode("import ms from 'ms'\nms(120000)")
 await page.waitForTimeout(4_000)
-console.log('npm import result:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'npm import result:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 
 await page.locator('button[title="Settings"]').click()
 await page.waitForSelector('.modal-settings')
@@ -150,7 +159,11 @@ console.log('\n--- packaged React preview ---')
 console.log((await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
 console.log(
   'react preview:',
-  await page.frameLocator('.preview-frame').locator('#packaged-react').innerText().catch(() => '(missing)')
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#packaged-react')
+    .innerText()
+    .catch(() => '(missing)')
 )
 await page.screenshot({ path: join(root, 'screenshots', 'packaged-react.png') })
 

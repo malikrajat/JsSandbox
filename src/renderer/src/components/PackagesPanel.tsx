@@ -18,9 +18,7 @@ interface PackagesPanelProps {
 const MAX_LOG = 120_000
 
 function typePackageSpecifier(name: string): string {
-  return name.startsWith('@')
-    ? `@types/${name.slice(1).replace('/', '__')}`
-    : `@types/${name}`
+  return name.startsWith('@') ? `@types/${name.slice(1).replace('/', '__')}` : `@types/${name}`
 }
 
 export function PackagesPanel({
@@ -140,8 +138,7 @@ export function PackagesPanel({
         <div>
           <h3>Workspace packages</h3>
           <p>
-            Installed with npm in the current working directory. Imports resolve on the next
-            run.
+            Installed with npm in the current working directory. Imports resolve on the next run.
           </p>
         </div>
         <button
@@ -156,9 +153,9 @@ export function PackagesPanel({
 
       {!online && (
         <div className="npm-offline-note" role="note">
-          You are offline. Installing and uninstalling packages needs an internet connection
-          (a reachable local registry/cache may still work). Installed packages and snippets
-          keep working offline.
+          You are offline. Installing and uninstalling packages needs an internet connection (a
+          reachable local registry/cache may still work). Installed packages and snippets keep
+          working offline.
         </div>
       )}
 
@@ -283,7 +280,9 @@ export function PackagesPanel({
       </div>
 
       <div className="package-install">
-        <div className="package-install-row">          <input
+        <div className="package-install-row">
+          {' '}
+          <input
             className="text-input"
             value={spec}
             onChange={(event) => setSpec(event.target.value)}
@@ -342,8 +341,8 @@ export function PackagesPanel({
       </div>
 
       <p className="settings-note">
-        Type declarations for imported packages are loaded automatically into the editor after
-        you type an import. For packages without bundled types, install the matching
+        Type declarations for imported packages are loaded automatically into the editor after you
+        type an import. For packages without bundled types, install the matching
         <code> @types/name </code>
         package to enable richer autocomplete.
       </p>

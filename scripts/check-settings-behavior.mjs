@@ -72,11 +72,17 @@ console.log('console after edit:', after.replace(/\n/g, ' | '))
 
 await page.locator('.run-button').click()
 await page.waitForTimeout(2_500)
-console.log('after manual run:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'after manual run:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 
 await openSettings()
 await page.locator('.settings-nav-item').filter({ hasText: 'General' }).click()
-await page.locator('.toggle-row', { hasText: 'Clear output on every run' }).locator('.toggle').click()
+await page
+  .locator('.toggle-row', { hasText: 'Clear output on every run' })
+  .locator('.toggle')
+  .click()
 await closeSettings()
 await setCode("console.log('second run')\n'second result'")
 await page.locator('.run-button').click()

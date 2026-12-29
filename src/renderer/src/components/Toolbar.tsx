@@ -96,7 +96,12 @@ export function Toolbar({
             <kbd>{isMac ? '⌘' : 'Ctrl'} ↵</kbd>
           </button>
           {running && (
-            <button type="button" className="stop-button" onClick={onStop} title="Stop running snippet">
+            <button
+              type="button"
+              className="stop-button"
+              onClick={onStop}
+              title="Stop running snippet"
+            >
               <StopIcon />
             </button>
           )}

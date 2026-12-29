@@ -14,9 +14,7 @@ const server = createServer((request, response) => {
     return
   }
   response.writeHead(200, { 'content-type': 'application/json' })
-  response.end(
-    JSON.stringify({ choices: [{ message: { content: 'OK' } }] })
-  )
+  response.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }))
 })
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
@@ -54,7 +52,10 @@ await page.waitForSelector('.modal-settings')
 await page.locator('.settings-nav-item').nth(4).click()
 await page.waitForTimeout(1_500)
 console.log('model value:', await page.locator('.model-row input').inputValue())
-console.log('model options:', await page.locator('#ai-model-options option').evaluateAll((els) => els.map((el) => el.value)))
+console.log(
+  'model options:',
+  await page.locator('#ai-model-options option').evaluateAll((els) => els.map((el) => el.value))
+)
 console.log('model error:', await page.locator('.form-error').allInnerTexts())
 console.log('requests:', requests)
 await page.screenshot({ path: 'screenshots/parity-ai-model.png' })

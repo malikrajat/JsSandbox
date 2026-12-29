@@ -29,7 +29,14 @@ await setCode(nodeCode)
 console.log('--- node ---')
 console.log('state:', await page.locator('.state').innerText())
 console.log('entries:', await page.locator('.entry').allInnerTexts())
-console.log('markers:', await page.evaluate(() => window.__jssandboxMonaco.editor.getModelMarkers({}).map((m) => ({ message: m.message, line: m.startLineNumber }))))
+console.log(
+  'markers:',
+  await page.evaluate(() =>
+    window.__jssandboxMonaco.editor
+      .getModelMarkers({})
+      .map((m) => ({ message: m.message, line: m.startLineNumber }))
+  )
+)
 await page.screenshot({ path: 'screenshots/execute-continues.png' })
 
 await page.selectOption('.runtime-select', 'browser')

@@ -45,7 +45,7 @@ main().catch((error) => {
     ok: false,
     error: {
       title: 'Compile error',
-      text: error instanceof Error ? error.stack ?? error.message : String(error)
+      text: error instanceof Error ? (error.stack ?? error.message) : String(error)
     }
   })
 })

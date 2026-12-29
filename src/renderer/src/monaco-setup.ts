@@ -10,7 +10,6 @@ import { THEMES } from './types'
 type MonacoEnvironment = {
   getWorker: (moduleId: string, label: string) => Worker
 }
-
 ;(self as unknown as { MonacoEnvironment: MonacoEnvironment }).MonacoEnvironment = {
   getWorker(_moduleId, label) {
     if (label === 'json') return new JsonWorker()
@@ -320,7 +319,8 @@ monaco.editor.defineTheme('midnight', {
   }
 })
 
-monaco.editor.defineTheme('graphite', {  base: 'vs-dark',
+monaco.editor.defineTheme('graphite', {
+  base: 'vs-dark',
   inherit: true,
   rules: [
     { token: 'comment', foreground: '737373', fontStyle: 'italic' },
@@ -435,7 +435,13 @@ monaco.editor.defineTheme('dracula', {
  * in sync with the application palette without maintaining a second list of
  * colours by hand.
  */
-const PRESET_MONACO_THEMES = new Set(['jssandbox-dark', 'jssandbox-light', 'midnight', 'graphite', 'dracula'])
+const PRESET_MONACO_THEMES = new Set([
+  'jssandbox-dark',
+  'jssandbox-light',
+  'midnight',
+  'graphite',
+  'dracula'
+])
 
 function defineThemeFromCss(id: string): void {
   const root = document.documentElement

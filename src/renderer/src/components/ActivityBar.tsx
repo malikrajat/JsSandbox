@@ -1,11 +1,4 @@
-import {
-  BookmarkIcon,
-  HistoryIcon,
-  InfoIcon,
-  PackageIcon,
-  PlusIcon,
-  SettingsIcon
-} from './icons'
+import { BookmarkIcon, HistoryIcon, InfoIcon, PackageIcon, PlusIcon, SettingsIcon } from './icons'
 
 interface ActivityBarProps {
   isMac: boolean

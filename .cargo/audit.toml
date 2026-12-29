@@ -1,0 +1,10 @@
+[advisories]
+# Warnings below are "unmaintained" advisories with no fixed upgrade:
+# - zbus_names/zvariant/zvariant_derive are transitive Linux keyring
+#   dependencies for the OS secret-service credential backend.
+# No known vulnerabilities are accepted by this allowlist.
+ignore = [
+  "RUSTSEC-2026-0370",
+  "RUSTSEC-2026-0371",
+  "RUSTSEC-2026-0372",
+]

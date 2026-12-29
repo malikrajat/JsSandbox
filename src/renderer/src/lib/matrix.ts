@@ -34,7 +34,8 @@ const CAPABILITY_RULES: Array<{
   {
     id: 'dom',
     label: 'DOM APIs',
-    pattern: /\b(document|window|HTMLElement|localStorage|sessionStorage|navigator|requestAnimationFrame|getComputedStyle)\b/,
+    pattern:
+      /\b(document|window|HTMLElement|localStorage|sessionStorage|navigator|requestAnimationFrame|getComputedStyle)\b/,
     warnings: {
       node: 'DOM globals such as document/window do not exist in Node.js. Use Browser or Hybrid for DOM code.'
     }
@@ -44,7 +45,8 @@ const CAPABILITY_RULES: Array<{
     label: 'Node globals',
     pattern: /\b(process|Buffer|__dirname|__filename|global)\b/,
     warnings: {
-      browser: 'Node.js globals (process, Buffer, __dirname) are not fully available in Browser; process.env is a small shim only.'
+      browser:
+        'Node.js globals (process, Buffer, __dirname) are not fully available in Browser; process.env is a small shim only.'
     }
   },
   {
@@ -58,9 +60,11 @@ const CAPABILITY_RULES: Array<{
   {
     id: 'node-builtins',
     label: 'Node built-in modules',
-    pattern: /(?:from\s+|require\s*\(\s*)['"](?:node:)?(?:fs|path|os|child_process|crypto|http|https|net|stream|zlib|worker_threads|url|util|events|buffer)['"]/,
+    pattern:
+      /(?:from\s+|require\s*\(\s*)['"](?:node:)?(?:fs|path|os|child_process|crypto|http|https|net|stream|zlib|worker_threads|url|util|events|buffer)['"]/,
     warnings: {
-      browser: 'Node.js built-in modules (fs, path, os, crypto, …) cannot be bundled for Browser. Switch to Node.js or Hybrid.'
+      browser:
+        'Node.js built-in modules (fs, path, os, crypto, …) cannot be bundled for Browser. Switch to Node.js or Hybrid.'
     }
   },
   {
@@ -98,7 +102,9 @@ export function runtimeNotes(runtime: Runtime): string[] {
   if (runtime === 'browser') {
     return ['Runs in a sandboxed iframe. Top-level await works; Node.js modules do not.']
   }
-  return ['Runs in a real Node.js child process with the current working directory and environment.']
+  return [
+    'Runs in a real Node.js child process with the current working directory and environment.'
+  ]
 }
 
 export function formatRuntimeMatrixMarkdown(input: RuntimeMatrixInput): string {
@@ -121,7 +127,14 @@ export function formatRuntimeMatrixMarkdown(input: RuntimeMatrixInput): string {
       )} ms | ${messages.length ? messages.join(' ').replace(/\|/g, '\\|') : '—'} |`
     )
     lines.push('')
-    lines.push(`#### ${RUNTIME_MATRIX_LABELS[runtime]} output`, '', '```text', result.output || '(no output)', '```', '')
+    lines.push(
+      `#### ${RUNTIME_MATRIX_LABELS[runtime]} output`,
+      '',
+      '```text',
+      result.output || '(no output)',
+      '```',
+      ''
+    )
   }
   return lines.join('\n').trimEnd()
 }

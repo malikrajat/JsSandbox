@@ -49,7 +49,10 @@ const runBackground = await page.evaluate(
 console.log('accent:', accent)
 console.log('run button uses accent:', runBackground.includes('rgb(30, 144, 255)'))
 console.log('update title:', await page.locator('.modal-update .modal-title-group h2').innerText())
-console.log('update subtitle:', await page.locator('.modal-update .modal-title-group p').innerText())
+console.log(
+  'update subtitle:',
+  await page.locator('.modal-update .modal-title-group p').innerText()
+)
 console.log('update buttons:', await page.locator('.update-prompt-actions button').allInnerTexts())
 console.log('update notes:', (await page.locator('.update-notes').innerText()).split('\n')[0])
 await page.screenshot({ path: 'screenshots/update-prompt.png' })
@@ -89,7 +92,10 @@ console.log('prompt after skip:', await page.locator('.modal-update').count())
 
 await page.locator('button[title="Main menu"]').click()
 await page.locator('.menu-root-row', { hasText: 'Help' }).hover()
-await page.locator('.menu-row').filter({ hasText: /^Check for Updates/ }).click()
+await page
+  .locator('.menu-row')
+  .filter({ hasText: /^Check for Updates/ })
+  .click()
 await page.waitForSelector('.modal-update', { timeout: 20_000 })
 console.log('manual prompt after skip:', await page.locator('.modal-update').count())
 await page.locator('.modal-update .modal-head .icon-button').click()

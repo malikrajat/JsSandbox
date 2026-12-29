@@ -39,11 +39,20 @@ await page.evaluate(() => localStorage.clear())
 await page.reload()
 await page.waitForSelector('.monaco-editor', { timeout: 30_000 })
 await page.waitForSelector('.modal-update', { timeout: 30_000 })
-console.log('packaged update title:', await page.locator('.modal-update .modal-title-group p').innerText())
-console.log('packaged update buttons:', await page.locator('.update-prompt-actions button').allInnerTexts())
-console.log('accent:', await page.evaluate(() =>
-  getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-))
+console.log(
+  'packaged update title:',
+  await page.locator('.modal-update .modal-title-group p').innerText()
+)
+console.log(
+  'packaged update buttons:',
+  await page.locator('.update-prompt-actions button').allInnerTexts()
+)
+console.log(
+  'accent:',
+  await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+  )
+)
 await page.screenshot({ path: 'screenshots/packaged-update.png' })
 await page.getByRole('button', { name: 'Remind me later' }).click()
 await page.waitForTimeout(250)

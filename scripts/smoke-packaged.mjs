@@ -53,9 +53,12 @@ console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\
 await page.selectOption('.language-select', 'tsx')
 await page.evaluate(() => {
   const api = window.__jssandboxMonaco
-  api.editor.getEditors()[0].getModel().setValue(
-    "import React from 'react'\nconst element = <div>Hello from packaged TSX</div>\n'TSX: ' + element.type"
-  )
+  api.editor
+    .getEditors()[0]
+    .getModel()
+    .setValue(
+      "import React from 'react'\nconst element = <div>Hello from packaged TSX</div>\n'TSX: ' + element.type"
+    )
 })
 await page.locator('.run-button').click()
 await page.waitForTimeout(4_000)

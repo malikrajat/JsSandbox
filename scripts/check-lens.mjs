@@ -17,7 +17,10 @@ await page.evaluate(() => {
 await page.waitForTimeout(2_500)
 console.log('line text:', await page.locator('.view-lines .view-line').first().innerText())
 console.log('inline:', await page.locator('.jssandbox-inline-error').allInnerTexts())
-console.log('editor text:', await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
+console.log(
+  'editor text:',
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
 await page.screenshot({ path: 'screenshots/error-lens-fixed.png' })
 await page.screenshot({ path: 'docs/error-lens.png' })
 await app.close()

@@ -12,9 +12,7 @@ function bool(value: unknown, fallback: boolean): boolean {
 }
 
 function numeric(value: unknown, fallback: number, min: number, max: number): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? clamp(value, min, max)
-    : fallback
+  return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback
 }
 
 function text(value: unknown, fallback: string): string {
@@ -38,9 +36,7 @@ function isRuntime(value: unknown): value is Runtime {
 }
 
 function isLanguage(value: unknown): value is Language {
-  return (
-    value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
-  )
+  return value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
 }
 
 function isQuoteProps(value: unknown): value is EditorSettings['quoteProps'] {
@@ -76,21 +72,12 @@ function loadSettings(): EditorSettings {
       ? stored.defaultLanguage
       : DEFAULT_SETTINGS.defaultLanguage,
 
-    inlineDiagnostics: bool(
-      stored.inlineDiagnostics,
-      DEFAULT_SETTINGS.inlineDiagnostics
-    ),
+    inlineDiagnostics: bool(stored.inlineDiagnostics, DEFAULT_SETTINGS.inlineDiagnostics),
     vimMode: bool(stored.vimMode, DEFAULT_SETTINGS.vimMode),
-    autoCloseBrackets: bool(
-      stored.autoCloseBrackets,
-      DEFAULT_SETTINGS.autoCloseBrackets
-    ),
+    autoCloseBrackets: bool(stored.autoCloseBrackets, DEFAULT_SETTINGS.autoCloseBrackets),
     fontLigatures: bool(stored.fontLigatures, DEFAULT_SETTINGS.fontLigatures),
     invisibles: bool(stored.invisibles, DEFAULT_SETTINGS.invisibles),
-    highlightActiveLine: bool(
-      stored.highlightActiveLine,
-      DEFAULT_SETTINGS.highlightActiveLine
-    ),
+    highlightActiveLine: bool(stored.highlightActiveLine, DEFAULT_SETTINGS.highlightActiveLine),
     suggestions: bool(stored.suggestions, DEFAULT_SETTINGS.suggestions),
     hoverInfo: bool(stored.hoverInfo, DEFAULT_SETTINGS.hoverInfo),
     signatures: bool(stored.signatures, DEFAULT_SETTINGS.signatures),
@@ -103,17 +90,10 @@ function loadSettings(): EditorSettings {
 
     autoFormat: bool(stored.autoFormat, DEFAULT_SETTINGS.autoFormat),
     printWidth: numeric(stored.printWidth, DEFAULT_SETTINGS.printWidth, 40, 160),
-    formatTabWidth: numeric(
-      stored.formatTabWidth,
-      DEFAULT_SETTINGS.formatTabWidth,
-      1,
-      8
-    ),
+    formatTabWidth: numeric(stored.formatTabWidth, DEFAULT_SETTINGS.formatTabWidth, 1, 8),
     semi: bool(stored.semi, DEFAULT_SETTINGS.semi),
     singleQuote: bool(stored.singleQuote, DEFAULT_SETTINGS.singleQuote),
-    quoteProps: isQuoteProps(stored.quoteProps)
-      ? stored.quoteProps
-      : DEFAULT_SETTINGS.quoteProps,
+    quoteProps: isQuoteProps(stored.quoteProps) ? stored.quoteProps : DEFAULT_SETTINGS.quoteProps,
     jsxSingleQuote: bool(stored.jsxSingleQuote, DEFAULT_SETTINGS.jsxSingleQuote),
     trailingComma: isTrailingComma(stored.trailingComma)
       ? stored.trailingComma

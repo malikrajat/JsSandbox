@@ -39,10 +39,7 @@ async function output(label) {
   await page.waitForTimeout(3_500)
   console.log(`\n--- ${label} ---`)
   console.log(await page.locator('.console-body').innerText())
-  console.log(
-    'status:',
-    (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | ')
-  )
+  console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
 }
 
 await page.waitForLoadState('domcontentloaded')

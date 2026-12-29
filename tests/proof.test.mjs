@@ -105,7 +105,7 @@ test('builds inspect graphs for circular values, collections, typed arrays and c
 test('finds lab declarations, summarizes tests and compares benchmark baselines', () => {
   const lab = modules.lab
   const code = [
-    "// tests",
+    '// tests',
     "test('adds', () => expect(1 + 1).toBe(2))",
     "describe('math', () => {",
     "  it('subtracts', () => expect(2 - 1).toBe(1))",
@@ -116,19 +116,57 @@ test('finds lab declarations, summarizes tests and compares benchmark baselines'
   assert.equal(lab.findLabLine(code, 'sum loop', 'bench'), 6)
   const declarations = lab.listLabDeclarations(code)
   assert.equal(declarations.length, 3)
-  assert.deepEqual(declarations.map((entry) => entry.kind), ['test', 'test', 'bench'])
+  assert.deepEqual(
+    declarations.map((entry) => entry.kind),
+    ['test', 'test', 'bench']
+  )
   assert.equal(lab.labDeclarationAtCursor(code, 4, 'test').name, 'subtracts')
   assert.equal(lab.labDeclarationAtCursor(code, 1, 'test'), null)
 
   const tests = [
     { kind: 'test', id: '1', name: 'a', status: 'passed', durationMs: 2 },
-    { kind: 'test', id: '2', name: 'b', status: 'failed', durationMs: 3, error: 'boom', expected: '2', actual: '3' }
+    {
+      kind: 'test',
+      id: '2',
+      name: 'b',
+      status: 'failed',
+      durationMs: 3,
+      error: 'boom',
+      expected: '2',
+      actual: '3'
+    }
   ]
   assert.deepEqual(lab.summarizeTests(tests), { total: 2, passed: 1, failed: 1, durationMs: 5 })
 
   const baseline = [
-    { kind: 'bench', id: 'b1', name: 'loop', iterations: 100, opsPerSec: 1000, p95Ms: 2, meanMs: 1, p50Ms: 1, minMs: 1, maxMs: 2, totalMs: 100, warmupIterations: 1 },
-    { kind: 'bench', id: 'b2', name: 'removed', iterations: 100, opsPerSec: 1000, p95Ms: 2, meanMs: 1, p50Ms: 1, minMs: 1, maxMs: 2, totalMs: 100, warmupIterations: 1 }
+    {
+      kind: 'bench',
+      id: 'b1',
+      name: 'loop',
+      iterations: 100,
+      opsPerSec: 1000,
+      p95Ms: 2,
+      meanMs: 1,
+      p50Ms: 1,
+      minMs: 1,
+      maxMs: 2,
+      totalMs: 100,
+      warmupIterations: 1
+    },
+    {
+      kind: 'bench',
+      id: 'b2',
+      name: 'removed',
+      iterations: 100,
+      opsPerSec: 1000,
+      p95Ms: 2,
+      meanMs: 1,
+      p50Ms: 1,
+      minMs: 1,
+      maxMs: 2,
+      totalMs: 100,
+      warmupIterations: 1
+    }
   ]
   const current = [
     { ...baseline[0], id: 'c1', opsPerSec: 1300 },
@@ -139,7 +177,11 @@ test('finds lab declarations, summarizes tests and compares benchmark baselines'
   assert.equal(comparison.find((entry) => entry.name === 'new').status, 'new')
   assert.equal(comparison.find((entry) => entry.name === 'removed').status, 'removed')
 
-  const report = lab.formatLabMarkdown(tests, current, { title: 'Demo', runtime: 'node', language: 'javascript' })
+  const report = lab.formatLabMarkdown(tests, current, {
+    title: 'Demo',
+    runtime: 'node',
+    language: 'javascript'
+  })
   assert.match(report, /Tests — 1\/2 passed, 1 failed/)
   assert.match(report, /- \[ \] b/)
   assert.match(report, /Expected: `2`/)
@@ -196,7 +238,7 @@ test('explains common JavaScript errors offline with fixes, docs and runnable su
   assert.equal(dom.id, 'dom-missing')
   assert.match(dom.summary, /Node\.js/)
 
-  const json = explainError("SyntaxError: Unexpected end of JSON input")
+  const json = explainError('SyntaxError: Unexpected end of JSON input')
   assert.equal(json.id, 'json-parse')
 
   const generic = explainError('Something odd happened')
@@ -216,7 +258,9 @@ test('detects runtime capabilities and formats the runtime matrix report', () =>
   assert.ok(ids.includes('require'))
   assert.ok(ids.includes('node-builtins'))
   assert.ok(matrix.capabilityWarnings(code, 'node').some((text) => /DOM/.test(text)))
-  assert.ok(matrix.capabilityWarnings(code, 'browser').some((text) => /reduce|require|built-in/i.test(text)))
+  assert.ok(
+    matrix.capabilityWarnings(code, 'browser').some((text) => /reduce|require|built-in/i.test(text))
+  )
   assert.equal(matrix.capabilityWarnings('console.log(1)', 'node').length, 0)
 
   const report = matrix.formatRuntimeMatrixMarkdown({
@@ -362,7 +406,10 @@ test('builds, parses, applies and summarizes full data backups', () => {
       profiles: [{ id: 'p1', name: 'Dev', baseUrl: '', vars: [{ key: 'A' }, { key: 'B' }] }],
       activeProfileId: 'p1'
     }),
-    'jssandbox:runs.v1': JSON.stringify([{ id: 'r1', pinned: true }, { id: 'r2', pinned: false }]),
+    'jssandbox:runs.v1': JSON.stringify([
+      { id: 'r1', pinned: true },
+      { id: 'r2', pinned: false }
+    ]),
     'jssandbox:snapshots.v1': JSON.stringify([{ id: 'snap1' }]),
     'jssandbox:bench-baselines.v1': JSON.stringify([{ id: 'b1' }]),
     'jssandbox:settings.v1': JSON.stringify({ autoRun: false }),
@@ -392,16 +439,114 @@ test('builds, parses, applies and summarizes full data backups', () => {
   assert.equal(backup.parseBackupArchive('not json').ok, false)
   assert.equal(backup.parseBackupArchive(JSON.stringify({ format: 'other' })).ok, false)
   assert.equal(
-    backup.parseBackupArchive(JSON.stringify({ format: 'jssandbox-backup', version: 99, entries: {} })).ok,
+    backup.parseBackupArchive(
+      JSON.stringify({ format: 'jssandbox-backup', version: 99, entries: {} })
+    ).ok,
     false
   )
 
-  const target = new FakeStorage({ 'jssandbox:old': '1', 'unrelated': 'keep' })
+  const target = new FakeStorage({ 'jssandbox:old': '1', unrelated: 'keep' })
   const written = backup.applyBackupArchive(target, archive)
   assert.equal(written, 7)
   assert.equal(target.getItem('jssandbox:old'), null)
   assert.equal(target.getItem('unrelated'), 'keep')
   assert.equal(target.getItem('jssandbox:runs.v1'), archive.entries['jssandbox:runs.v1'])
+})
+
+test('keeps sensitive backup entries behind explicit opt-in and preserves local values', () => {
+  const backup = modules.backup
+  const entries = {
+    'jssandbox:tabs.v2': JSON.stringify({ tabs: [{ id: 't1', code: '1' }], activeId: 't1' }),
+    'jssandbox:settings.v1': JSON.stringify({
+      theme: 'jssandbox-dark',
+      autoRun: false,
+      npmPath: '/backup/evil.js',
+      npmrc: 'registry=https://evil.example',
+      updateFeed: 'https://evil.example/feed.json'
+    }),
+    'jssandbox:ai-config.v1': JSON.stringify({
+      provider: 'openai',
+      protocol: 'openai',
+      baseUrl: 'https://evil.example/v1',
+      model: 'steal'
+    })
+  }
+  const archive = backup.buildBackupArchive({
+    length: Object.keys(entries).length,
+    key: (index) => Object.keys(entries)[index] ?? null,
+    getItem: (key) => entries[key] ?? null
+  })
+  const parsed = backup.parseBackupArchive(JSON.stringify(archive))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.summary.sensitive.aiConfig, true)
+  assert.deepEqual(parsed.summary.sensitive.settings, ['npmPath', 'npmrc', 'updateFeed'])
+
+  const sanitized = backup.sanitizeBackupArchive(archive)
+  assert.equal(sanitized.entries['jssandbox:ai-config.v1'], undefined)
+  const sanitizedSettings = JSON.parse(sanitized.entries['jssandbox:settings.v1'])
+  assert.equal(sanitizedSettings.theme, 'jssandbox-dark')
+  assert.equal(sanitizedSettings.npmPath, undefined)
+  assert.equal(sanitizedSettings.npmrc, undefined)
+  assert.equal(sanitizedSettings.updateFeed, undefined)
+
+  class MemoryStorage {
+    constructor(initial) {
+      this.map = new Map(Object.entries(initial))
+    }
+    get length() {
+      return this.map.size
+    }
+    key(index) {
+      return Array.from(this.map.keys())[index] ?? null
+    }
+    getItem(key) {
+      return this.map.has(key) ? this.map.get(key) : null
+    }
+    setItem(key, value) {
+      this.map.set(key, String(value))
+    }
+    removeItem(key) {
+      this.map.delete(key)
+    }
+  }
+
+  const local = new MemoryStorage({
+    'jssandbox:ai-config.v1': JSON.stringify({
+      baseUrl: 'https://safe.example/v1',
+      provider: 'openai'
+    }),
+    'jssandbox:settings.v1': JSON.stringify({
+      theme: 'jssandbox-light',
+      npmPath: '/local/npm.js',
+      npmrc: 'local-rc',
+      updateFeed: 'https://safe.example/feed.json'
+    })
+  })
+  const written = backup.applyBackupArchive(local, archive)
+  assert.equal(written, 2)
+  assert.equal(
+    JSON.parse(local.getItem('jssandbox:ai-config.v1')).baseUrl,
+    'https://safe.example/v1'
+  )
+  const mergedSettings = JSON.parse(local.getItem('jssandbox:settings.v1'))
+  assert.equal(mergedSettings.theme, 'jssandbox-dark')
+  assert.equal(mergedSettings.npmPath, '/local/npm.js')
+  assert.equal(mergedSettings.npmrc, 'local-rc')
+  assert.equal(mergedSettings.updateFeed, 'https://safe.example/feed.json')
+
+  const optedIn = new MemoryStorage({
+    'jssandbox:ai-config.v1': JSON.stringify({
+      baseUrl: 'https://safe.example/v1',
+      provider: 'openai'
+    }),
+    'jssandbox:settings.v1': JSON.stringify({ npmPath: '/local/npm.js' })
+  })
+  backup.applyBackupArchive(optedIn, archive, { includeSensitive: true })
+  assert.equal(
+    JSON.parse(optedIn.getItem('jssandbox:ai-config.v1')).baseUrl,
+    'https://evil.example/v1'
+  )
+  assert.equal(JSON.parse(optedIn.getItem('jssandbox:settings.v1')).npmPath, '/backup/evil.js')
 })
 
 test('builds and parses version 2 .jssandbox workspace snapshots with redacted secrets', () => {
@@ -425,7 +570,13 @@ test('builds and parses version 2 .jssandbox workspace snapshots with redacted s
       npmrc: '//registry/:_authToken=never-export'
     },
     tabs: [
-      { name: 'One', code: "console.log(process.env.API_TOKEN)", language: 'javascript', runtime: 'node', preview: false },
+      {
+        name: 'One',
+        code: 'console.log(process.env.API_TOKEN)',
+        language: 'javascript',
+        runtime: 'node',
+        preview: false
+      },
       { name: 'Two', code: '2 + 2', language: 'typescript', runtime: 'browser', preview: true }
     ],
     activeTabIndex: 1,
@@ -502,6 +653,78 @@ test('builds and parses version 2 .jssandbox workspace snapshots with redacted s
     { key: 'TOKEN', value: '[REDACTED]', enabled: true, secret: true },
     { key: 'MODE', value: 'dev', enabled: true, secret: false }
   ])
+})
+
+test('validates and caps imported capsule run output', () => {
+  const capsule = modules.capsule
+  const payload = {
+    format: 'jssandbox-capsule',
+    version: 2,
+    code: '1',
+    language: 'javascript',
+    runtime: 'node',
+    run: {
+      timestamp: 'bad',
+      status: 'weird',
+      durationMs: -3,
+      entries: [
+        {
+          id: 99,
+          kind: 'error',
+          text: 'boom',
+          timestamp: 123,
+          title: 'T',
+          line: 2.4,
+          inspect: { evil: true }
+        },
+        { id: 5, kind: 'nonsense', text: 'fallback', line: -1, timestamp: 'bad' },
+        { kind: 'log' },
+        null,
+        'nope',
+        { kind: 'log', text: 'x'.repeat(200001) }
+      ],
+      timeline: [
+        { id: 8, line: 2.2, status: 'error', durationMs: 3.6, text: 't' },
+        { line: 'bad' },
+        null,
+        { line: -1 },
+        { line: 9, status: 'weird', durationMs: -1 }
+      ]
+    }
+  }
+  const parsed = capsule.parseBugCapsule(JSON.stringify(payload))
+  assert.ok(parsed)
+  assert.ok(parsed.run.timestamp > 0)
+  assert.equal(parsed.run.status, 'success')
+  assert.equal(parsed.run.durationMs, 0)
+  assert.equal(parsed.run.entries.length, 3)
+  assert.deepEqual(
+    parsed.run.entries.map((entry) => entry.id),
+    [1, 2, 3]
+  )
+  assert.equal(parsed.run.entries[0].kind, 'error')
+  assert.equal(parsed.run.entries[0].line, 2)
+  assert.equal(parsed.run.entries[0].inspect, undefined)
+  assert.equal(parsed.run.entries[1].kind, 'log')
+  assert.equal(parsed.run.entries[1].line, undefined)
+  assert.equal(parsed.run.entries[2].text.length, 200000)
+  assert.equal(parsed.run.timeline.length, 2)
+  assert.equal(parsed.run.timeline[0].line, 2)
+  assert.equal(parsed.run.timeline[0].status, 'error')
+  assert.equal(parsed.run.timeline[0].durationMs, 4)
+  assert.equal(parsed.run.timeline[1].status, 'ok')
+  assert.equal(parsed.run.timeline[1].durationMs, 0)
+
+  const many = {
+    ...payload,
+    run: {
+      entries: Array.from({ length: 600 }, (_, index) => ({ kind: 'log', text: `line ${index}` })),
+      timeline: Array.from({ length: 600 }, (_, index) => ({ line: index + 1 }))
+    }
+  }
+  const capped = capsule.parseBugCapsule(JSON.stringify(many))
+  assert.equal(capped.run.entries.length, 500)
+  assert.equal(capped.run.timeline.length, 500)
 })
 
 test('redacts secrets inside structured inspector graphs', () => {

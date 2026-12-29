@@ -89,17 +89,20 @@ export async function launchApp(options = {}) {
 
   let browser
   try {
-    await waitForCdp(port, options.timeout ?? 60_000)
+    const startupTimeout = Math.max(options.timeout ?? 60_000, 60_000)
+    await waitForCdp(port, startupTimeout)
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
-      timeout: options.timeout ?? 60_000
+      timeout: startupTimeout
     })
 
     let page = null
-    const deadline = Date.now() + (options.timeout ?? 60_000)
+    const deadline = Date.now() + startupTimeout
     while (!page && Date.now() < deadline) {
       const pages = browser.contexts().flatMap((context) => context.pages())
       page =
-        pages.find((entry) => /tauri\.localhost|127\.0\.0\.1:5173|localhost:5173/.test(entry.url())) ??
+        pages.find((entry) =>
+          /tauri\.localhost|127\.0\.0\.1:5173|localhost:5173/.test(entry.url())
+        ) ??
         pages.find((entry) => entry.url() !== 'about:blank') ??
         pages[0] ??
         null
@@ -121,10 +124,7 @@ export async function launchApp(options = {}) {
           // The window may already be gone.
         }
         killTree(child)
-        await Promise.race([
-          new Promise((resolve) => child.once('exit', resolve)),
-          sleep(5_000)
-        ])
+        await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(5_000)])
       }
     }
   } catch (error) {

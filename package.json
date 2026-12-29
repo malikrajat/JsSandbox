@@ -1,7 +1,7 @@
 {
   "name": "jssandbox",
   "productName": "JsSandbox",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "A free, open-source desktop JavaScript playground with instant evaluation, TypeScript and npm support.",
   "license": "MIT",
   "author": "Rajat Malik <contact@rajatmalik.dev> (https://rajatmalik.dev/)",
@@ -32,16 +32,19 @@
     "test": "node scripts/run-tests.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --lib",
     "test:all": "npm test && npm run test:rust",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css,html}\" \"tests/**/*.mjs\" \"scripts/**/*.mjs\" \"vite.config.ts\" \"*.json\" \"src-tauri/**/*.json\" \".github/workflows/*.yml\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,html}\" \"tests/**/*.mjs\" \"scripts/**/*.mjs\" \"vite.config.ts\" \"*.json\" \"src-tauri/**/*.json\" \".github/workflows/*.yml\"",
     "fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml",
     "fmt:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "lint": "npm run typecheck && npm run check:instrumentation && npm run fmt:check && npm run clippy",
+    "lint": "npm run typecheck && npm run check:instrumentation && npm run format:check && npm run fmt:check && npm run clippy",
     "check:versions": "node scripts/check-versions.mjs",
     "check:instrumentation": "node scripts/check-compiler-instrumentation.mjs",
     "check": "node scripts/run-checks.mjs",
     "check:all": "node scripts/run-checks.mjs --all",
     "check:packaged": "node scripts/run-checks.mjs --packaged",
     "check:list": "node scripts/run-checks.mjs --list",
+    "sbom": "node scripts/generate-sbom.mjs",
     "smoke": "npm run build:debug && node scripts/smoke.mjs",
     "make:icon": "node scripts/make-icon.mjs && tauri icon build/icon.png",
     "icons": "tauri icon build/icon.png",
@@ -71,12 +74,15 @@
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "24.10.1",
     "@vitejs/plugin-react": "6.3.0",
-    "monaco-editor": "0.57.0",
+    "monaco-editor": "0.58.0",
     "monaco-vim": "^0.4.4",
     "playwright-core": "^1.65.1",
     "png-to-ico": "^3.0.2",
     "prettier": "^3.10.1",
     "sharp": "^0.35.5",
     "vite": "8.3.8"
+  },
+  "overrides": {
+    "dompurify": "3.5.2"
   }
 }

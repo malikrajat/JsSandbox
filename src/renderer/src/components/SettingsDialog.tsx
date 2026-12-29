@@ -181,9 +181,7 @@ export function SettingsDialog({
       subtitle="Everything is stored locally. No account required."
       className="modal-settings"
       onClose={onClose}
-      footer={
-        <span className="modal-foot-note">Settings save automatically · Stored locally</span>
-      }
+      footer={<span className="modal-foot-note">Settings save automatically · Stored locally</span>}
     >
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
@@ -647,9 +645,7 @@ export function SettingsDialog({
                     max={24}
                     step={0.5}
                     value={settings.fontSize}
-                    onChange={(event) =>
-                      onSettingsChange({ fontSize: Number(event.target.value) })
-                    }
+                    onChange={(event) => onSettingsChange({ fontSize: Number(event.target.value) })}
                   />
                 </label>
               </div>
@@ -725,9 +721,9 @@ export function SettingsDialog({
                 <div>
                   <h3>Environment profiles</h3>
                   <p>
-                    Keep separate variable sets for dev, staging and production. The active
-                    profile is passed to runs as <code>process.env</code> and exposed to the
-                    Browser preview too.
+                    Keep separate variable sets for dev, staging and production. The active profile
+                    is passed to runs as <code>process.env</code> and exposed to the Browser preview
+                    too.
                   </p>
                 </div>
                 <button type="button" className="primary-button small" onClick={onAddEnv}>
@@ -799,8 +795,8 @@ export function SettingsDialog({
                         autoComplete="off"
                       />
                       <small className="settings-note">
-                        Exposed as <code>API_BASE_URL</code> for this profile unless a variable
-                        with that key is defined below.
+                        Exposed as <code>API_BASE_URL</code> for this profile unless a variable with
+                        that key is defined below.
                       </small>
                     </label>
                   </>
@@ -821,7 +817,10 @@ export function SettingsDialog({
                   {envVars.map((entry) => {
                     const keyValid = !entry.key || VALID_ENV_KEY.test(entry.key)
                     return (
-                      <div className={`env-row ${entry.enabled ? '' : 'is-disabled'}`} key={entry.id}>
+                      <div
+                        className={`env-row ${entry.enabled ? '' : 'is-disabled'}`}
+                        key={entry.id}
+                      >
                         <label className="check-box" title="Enable or disable this variable">
                           <input
                             type="checkbox"
@@ -845,7 +844,9 @@ export function SettingsDialog({
                             className="text-input mono"
                             type={entry.secret ? 'password' : 'text'}
                             value={entry.value}
-                            onChange={(event) => onUpdateEnv(entry.id, { value: event.target.value })}
+                            onChange={(event) =>
+                              onUpdateEnv(entry.id, { value: event.target.value })
+                            }
                             placeholder={entry.secret ? 'secret value' : 'value'}
                             spellCheck={false}
                             autoComplete="off"
@@ -887,11 +888,11 @@ export function SettingsDialog({
               )}
 
               <p className="settings-note">
-                Disabled or invalid keys are skipped. Reserved system and runner variables
-                cannot be overridden. Values are stored locally and not encrypted. Values marked
-                Secret are masked in the UI and redacted from logs, run history and bug
-                capsules; standalone HTML exports omit environment values. Only the active
-                profile is sent to a run; switch profiles before running.
+                Disabled or invalid keys are skipped. Reserved system and runner variables cannot be
+                overridden. Values are stored locally and not encrypted. Values marked Secret are
+                masked in the UI and redacted from logs, run history and bug capsules; standalone
+                HTML exports omit environment values. Only the active profile is sent to a run;
+                switch profiles before running.
               </p>
             </div>
           )}
@@ -990,8 +991,7 @@ export function SettingsDialog({
                     <h4>Export all data</h4>
                     <p>
                       Save tabs, snippets, environment profiles, run history, regression pins,
-                      snapshots, benchmark baselines, settings and recent files as one JSON
-                      archive.
+                      snapshots, benchmark baselines, settings and recent files as one JSON archive.
                     </p>
                     <button
                       type="button"
@@ -1008,8 +1008,8 @@ export function SettingsDialog({
                   <div>
                     <h4>Import backup</h4>
                     <p>
-                      Restore an archive created by JsSandbox. Existing local data is replaced
-                      after you confirm the summary, then the app reloads.
+                      Restore an archive created by JsSandbox. Existing local data is replaced after
+                      you confirm the summary, then the app reloads.
                     </p>
                     <button
                       type="button"
@@ -1023,9 +1023,9 @@ export function SettingsDialog({
                 </div>
               </div>
               <p className="settings-note">
-                The archive is plain JSON and can contain sensitive local values such as
-                non-secret environment variables and npmrc contents. Store it somewhere safe.
-                AI provider API keys live in the operating-system keychain and are not included.
+                The archive is plain JSON and can contain sensitive local values such as non-secret
+                environment variables and npmrc contents. Store it somewhere safe. AI provider API
+                keys live in the operating-system keychain and are not included.
               </p>
             </div>
           )}

@@ -42,12 +42,18 @@ await page.waitForTimeout(300)
 console.log('\npreview hidden class:', await page.locator('.preview-pane').getAttribute('class'))
 await setCode("console.log('hidden preview log')\n'hidden result'")
 await page.waitForTimeout(4_000)
-console.log('console while hidden:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'console while hidden:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 console.log('iframe count while hidden:', await page.locator('.preview-frame').count())
 
 await page.locator('.preview-toggle').click()
 await page.waitForTimeout(500)
-console.log('\npreview restored:', await page.frameLocator('.preview-frame').locator('#box').count())
+console.log(
+  '\npreview restored:',
+  await page.frameLocator('.preview-frame').locator('#box').count()
+)
 
 await page.selectOption('.runtime-select', 'node')
 await page.waitForTimeout(800)

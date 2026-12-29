@@ -116,10 +116,10 @@ export function BugCapsuleDialog({ open, capsule, onClose, onExport }: BugCapsul
         />
       </label>
       <p className="settings-note">
-        Values marked Secret are always written as <code>[REDACTED]</code> and removed from code
-        and captured output where present. Non-secret environment values and base URLs are
-        included only when Environment is checked. Import can restore workspace tabs, settings
-        and the non-secret environment values.
+        Values marked Secret are always written as <code>[REDACTED]</code> and removed from code and
+        captured output where present. Non-secret environment values and base URLs are included only
+        when Environment is checked. Import can restore workspace tabs, settings and the non-secret
+        environment values.
       </p>
     </Modal>
   )

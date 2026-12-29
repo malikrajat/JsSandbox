@@ -154,11 +154,7 @@ export function GuidedTour({ open, onClose }: GuidedTourProps) {
             Back
           </button>
           <span className="tour-spacer" />
-          <button
-            type="button"
-            className="ghost-button tiny"
-            onClick={() => onClose(false)}
-          >
+          <button type="button" className="ghost-button tiny" onClick={() => onClose(false)}>
             Skip
           </button>
           <button

@@ -99,9 +99,7 @@ export function capsuleSettings(settings: EditorSettings): Record<string, unknow
 }
 
 function isLanguage(value: unknown): value is Language {
-  return (
-    value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
-  )
+  return value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
 }
 
 function isRuntime(value: unknown): value is Runtime {
@@ -245,7 +243,8 @@ function normalizeEnvProfiles(value: unknown): CapsuleEnvProfile[] | undefined {
     .map((entry): CapsuleEnvProfile | null => {
       if (!entry || typeof entry !== 'object') return null
       const raw = entry as Record<string, unknown>
-      const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Profile'
+      const name =
+        typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Profile'
       return {
         name,
         baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl.slice(0, 2048) : '',
@@ -254,6 +253,85 @@ function normalizeEnvProfiles(value: unknown): CapsuleEnvProfile[] | undefined {
     })
     .filter((entry): entry is CapsuleEnvProfile => entry !== null)
   return profiles.length > 0 ? profiles : undefined
+}
+
+const MAX_RUN_ENTRIES = 500
+const MAX_RUN_TIMELINE = 500
+const MAX_RUN_TEXT_CHARS = 2_000_000
+const MAX_ENTRY_TEXT_CHARS = 200_000
+const ENTRY_KINDS = new Set<ConsoleEntry['kind']>([
+  'log',
+  'info',
+  'warn',
+  'error',
+  'debug',
+  'trace',
+  'result'
+])
+
+function normalizeRunEntries(value: unknown): ConsoleEntry[] {
+  if (!Array.isArray(value)) return []
+  const entries: ConsoleEntry[] = []
+  let totalChars = 0
+  for (const raw of value) {
+    if (entries.length >= MAX_RUN_ENTRIES) break
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    if (typeof record.text !== 'string') continue
+    const text = record.text.slice(0, MAX_ENTRY_TEXT_CHARS)
+    const title =
+      typeof record.title === 'string' && record.title ? record.title.slice(0, 500) : undefined
+    totalChars += text.length + (title?.length ?? 0)
+    if (totalChars > MAX_RUN_TEXT_CHARS) break
+    const kind = ENTRY_KINDS.has(record.kind as ConsoleEntry['kind'])
+      ? (record.kind as ConsoleEntry['kind'])
+      : 'log'
+    const line =
+      typeof record.line === 'number' && Number.isFinite(record.line) && record.line > 0
+        ? Math.round(record.line)
+        : undefined
+    const timestamp =
+      typeof record.timestamp === 'number' && Number.isFinite(record.timestamp)
+        ? record.timestamp
+        : Date.now()
+    entries.push({
+      id: entries.length + 1,
+      kind,
+      text,
+      title,
+      line,
+      timestamp
+    })
+  }
+  return entries
+}
+
+function normalizeRunTimeline(value: unknown): TimelineEntry[] {
+  if (!Array.isArray(value)) return []
+  const timeline: TimelineEntry[] = []
+  for (const raw of value) {
+    if (timeline.length >= MAX_RUN_TIMELINE) break
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    if (typeof record.line !== 'number' || !Number.isFinite(record.line) || record.line <= 0) {
+      continue
+    }
+    const text =
+      typeof record.text === 'string' && record.text
+        ? record.text.slice(0, MAX_ENTRY_TEXT_CHARS)
+        : undefined
+    timeline.push({
+      id: timeline.length + 1,
+      line: Math.round(record.line),
+      status: record.status === 'error' ? 'error' : 'ok',
+      durationMs:
+        typeof record.durationMs === 'number' && Number.isFinite(record.durationMs)
+          ? Math.max(0, Math.round(record.durationMs))
+          : 0,
+      text
+    })
+  }
+  return timeline
 }
 
 function normalizeTabs(value: unknown): CapsuleTab[] | undefined {
@@ -343,11 +421,17 @@ export function parseBugCapsule(raw: string): BugCapsule | null {
       run:
         parsed.run && typeof parsed.run === 'object'
           ? {
-              timestamp: Number(parsed.run.timestamp) || Date.now(),
+              timestamp:
+                Number.isFinite(Number(parsed.run.timestamp)) && Number(parsed.run.timestamp) > 0
+                  ? Number(parsed.run.timestamp)
+                  : Date.now(),
               status: parsed.run.status === 'error' ? 'error' : 'success',
-              durationMs: Number(parsed.run.durationMs) || 0,
-              entries: Array.isArray(parsed.run.entries) ? parsed.run.entries : [],
-              timeline: Array.isArray(parsed.run.timeline) ? parsed.run.timeline : []
+              durationMs:
+                Number.isFinite(Number(parsed.run.durationMs)) && Number(parsed.run.durationMs) > 0
+                  ? Math.round(Number(parsed.run.durationMs))
+                  : 0,
+              entries: normalizeRunEntries(parsed.run.entries),
+              timeline: normalizeRunTimeline(parsed.run.timeline)
             }
           : undefined,
       tabs: normalizeTabs(parsed.tabs),

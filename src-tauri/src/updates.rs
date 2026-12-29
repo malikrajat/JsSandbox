@@ -316,13 +316,40 @@ fn compare_versions(left: &str, right: &str) -> i32 {
     0
 }
 
+fn rfc3339_date_prefix(value: &str) -> Option<&str> {
+    let bytes = value.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    let date_ok = bytes[..10].iter().enumerate().all(|(index, byte)| {
+        if index == 4 || index == 7 {
+            *byte == b'-'
+        } else {
+            byte.is_ascii_digit()
+        }
+    });
+    if !date_ok || !matches!(bytes[10], b'T' | b't' | b' ') {
+        return None;
+    }
+    let time_ok = bytes[11].is_ascii_digit()
+        && bytes[12].is_ascii_digit()
+        && bytes[13] == b':'
+        && bytes[14].is_ascii_digit()
+        && bytes[15].is_ascii_digit()
+        && bytes[16] == b':'
+        && bytes[17].is_ascii_digit()
+        && bytes[18].is_ascii_digit()
+        && matches!(bytes[19], b'Z' | b'z' | b'.' | b'+' | b'-');
+    time_ok.then(|| &value[..10])
+}
+
 fn format_published_at(value: Option<&Value>) -> Option<String> {
     let value = value?.as_str()?.trim();
     if value.is_empty() {
         return None;
     }
-    if let Ok(date) = chrono::DateTime::parse_from_rfc3339(value) {
-        return Some(date.format("%Y-%m-%d").to_string());
+    if let Some(date) = rfc3339_date_prefix(value) {
+        return Some(date.to_string());
     }
     Some(value.chars().take(64).collect())
 }
@@ -569,12 +596,19 @@ async fn check_github_release(state: &AppState, repository: &str) -> UpdateCheck
             .and_then(|value| value.parse::<i64>().ok())
             .filter(|value| *value > 0);
         let retry = reset
-            .and_then(|value| chrono::DateTime::from_timestamp(value, 0))
-            .map(|value| {
-                value
-                    .with_timezone(&chrono::Local)
-                    .format("%I:%M:%S %p")
-                    .to_string()
+            .map(|reset_at| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs() as i64)
+                    .unwrap_or(0);
+                let wait = reset_at.saturating_sub(now).max(0);
+                if wait <= 1 {
+                    "a moment".to_string()
+                } else if wait < 120 {
+                    format!("about {wait} seconds")
+                } else {
+                    format!("about {} minutes", (wait + 59) / 60)
+                }
             })
             .unwrap_or_else(|| "later".to_string());
         return UpdateCheckResult {
@@ -1161,7 +1195,7 @@ pub fn show_update_notification(
 #[cfg(test)]
 mod tests {
     use super::{
-        checksum_from_text, checksum_sources, compare_versions, digest_hex,
+        checksum_from_text, checksum_sources, compare_versions, digest_hex, format_published_at,
         is_secure_update_url_with, normalize_repository, normalize_sha256, select_asset,
     };
     use serde_json::json;
@@ -1206,6 +1240,28 @@ mod tests {
         assert!(compare_versions("3.0.0-beta.10", "3.0.0-beta.2") > 0);
         assert!(compare_versions("3.0.0-alpha.2", "3.0.0-alpha.10") < 0);
         assert!(compare_versions("3.0.0-alpha", "3.0.0-beta") < 0);
+    }
+
+    #[test]
+    fn formats_published_dates() {
+        assert_eq!(
+            format_published_at(Some(&json!("2026-12-26T12:34:56Z"))).as_deref(),
+            Some("2026-12-26")
+        );
+        assert_eq!(
+            format_published_at(Some(&json!("2026-12-26T12:34:56+05:30"))).as_deref(),
+            Some("2026-12-26")
+        );
+        assert_eq!(
+            format_published_at(Some(&json!("not a date"))).as_deref(),
+            Some("not a date")
+        );
+        assert_eq!(format_published_at(None), None);
+        let long = "x".repeat(100);
+        assert_eq!(
+            format_published_at(Some(&json!(long))).map(|value| value.len()),
+            Some(64)
+        );
     }
 
     #[test]

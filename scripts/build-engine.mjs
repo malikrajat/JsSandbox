@@ -10,20 +10,9 @@ const outDir = join(root, 'src-tauri', 'resources', 'engine')
 const typesDir = join(root, 'src-tauri', 'resources', 'types')
 const nodeModules = join(root, 'node_modules')
 
-const RUNTIME_SEEDS = [
-  'esbuild',
-  'typescript',
-  'react',
-  'react-dom',
-  'scheduler'
-]
+const RUNTIME_SEEDS = ['esbuild', 'typescript', 'react', 'react-dom', 'scheduler']
 
-const TYPE_SEEDS = [
-  '@types/react',
-  '@types/react-dom',
-  '@types/prop-types',
-  'csstype'
-]
+const TYPE_SEEDS = ['@types/react', '@types/react-dom', '@types/prop-types', 'csstype']
 
 async function collectPackages(seeds, { includeTypes }) {
   const collected = new Map()
@@ -117,7 +106,7 @@ async function main() {
       {
         name: 'jssandbox-engine',
         private: true,
-        version: '3.0.0',
+        version: '4.0.0',
         description: 'Node.js execution engine for JsSandbox'
       },
       null,

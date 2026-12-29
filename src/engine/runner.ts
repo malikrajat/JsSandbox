@@ -98,10 +98,7 @@ function normalizeStack(stack: string): string {
 
   const frames = lines
     .slice(1)
-    .filter(
-      (line) =>
-        !/node:internal|runner\.js|runner\.cjs/i.test(line)
-    )
+    .filter((line) => !/node:internal|runner\.js|runner\.cjs/i.test(line))
   const userFrames = frames.filter((line) => /(?:\(|at )snippet\./.test(line))
   const selected = userFrames.length > 0 ? userFrames : frames.slice(0, 4)
   return [lines[0], ...selected].join('\n')
@@ -214,11 +211,7 @@ function formatTable(data: unknown, properties?: readonly string[]): string {
   }
 
   const columns =
-    keys.length > 0
-      ? properties && properties.length > 0
-        ? [...properties]
-        : keys
-      : []
+    keys.length > 0 ? (properties && properties.length > 0 ? [...properties] : keys) : []
 
   if (columns.length === 0) {
     return renderTable(
@@ -508,7 +501,8 @@ function createMatchers(actual: unknown, negate: boolean) {
       check(passed, `to contain ${shortInspect(item)}`, shortInspect(item))
     },
     toHaveLength(length: number) {
-      const size = (actual as { length?: number; size?: number } | null)?.length ??
+      const size =
+        (actual as { length?: number; size?: number } | null)?.length ??
         (actual as { size?: number } | null)?.size
       check(size === length, `to have length ${length}`, String(length))
     },
@@ -520,7 +514,11 @@ function createMatchers(actual: unknown, negate: boolean) {
       check(Number(actual) > expected, `to be greater than ${expected}`, String(expected))
     },
     toBeGreaterThanOrEqual(expected: number) {
-      check(Number(actual) >= expected, `to be greater than or equal to ${expected}`, String(expected))
+      check(
+        Number(actual) >= expected,
+        `to be greater than or equal to ${expected}`,
+        String(expected)
+      )
     },
     toBeLessThan(expected: number) {
       check(Number(actual) < expected, `to be less than ${expected}`, String(expected))
@@ -560,7 +558,11 @@ function createMatchers(actual: unknown, negate: boolean) {
           return
         }
         if (!threw) {
-          throw new ExpectationError(`Expected function to throw ${shortInspect(expected)}`, shortInspect(expected), 'no error')
+          throw new ExpectationError(
+            `Expected function to throw ${shortInspect(expected)}`,
+            shortInspect(expected),
+            'no error'
+          )
         }
         if (!matchesExpectedError(error, expected)) {
           throw new ExpectationError(
@@ -627,8 +629,11 @@ function installLabGlobals(scope: Record<string, unknown>): void {
     return (name: unknown, fn: unknown) => registerTest(line, name, fn)
   }
   scope.__JSSANDBOX_BENCH__ = (line: unknown, _original: unknown) => {
-    return (name: unknown, fn: unknown, options?: { warmup?: number; iterations?: number; time?: number }) =>
-      registerBench(line, name, fn, options)
+    return (
+      name: unknown,
+      fn: unknown,
+      options?: { warmup?: number; iterations?: number; time?: number }
+    ) => registerBench(line, name, fn, options)
   }
   const fallbackTest = (name: unknown, fn: unknown) => registerTest(undefined, name, fn)
   ;(fallbackTest as unknown as { skip: () => void }).skip = () => undefined
@@ -665,7 +670,19 @@ async function runBenchEntry(entry: LabBenchEntry): Promise<LabBenchResult> {
     typeof entry.options?.iterations === 'number' && entry.options.iterations > 0
       ? Math.min(1_000_000, Math.round(entry.options.iterations))
       : 0
-  const record: Omit<LabBenchResult, 'iterations' | 'warmupIterations' | 'totalMs' | 'opsPerSec' | 'meanMs' | 'p50Ms' | 'p95Ms' | 'minMs' | 'maxMs' | 'memoryBytes'> = {
+  const record: Omit<
+    LabBenchResult,
+    | 'iterations'
+    | 'warmupIterations'
+    | 'totalMs'
+    | 'opsPerSec'
+    | 'meanMs'
+    | 'p50Ms'
+    | 'p95Ms'
+    | 'minMs'
+    | 'maxMs'
+    | 'memoryBytes'
+  > = {
     kind: 'bench',
     id: `bench-${++labRecordCounter}`,
     name: entry.name,

@@ -24,7 +24,14 @@ await page.evaluate((value) => {
 await page.waitForTimeout(4_000)
 console.log('state:', await page.locator('.state').innerText())
 console.log('entries:', await page.locator('.entry').allInnerTexts())
-console.log('markers:', await page.evaluate(() => window.__jssandboxMonaco.editor.getModelMarkers({}).map((m) => ({ message: m.message, line: m.startLineNumber }))))
+console.log(
+  'markers:',
+  await page.evaluate(() =>
+    window.__jssandboxMonaco.editor
+      .getModelMarkers({})
+      .map((m) => ({ message: m.message, line: m.startLineNumber }))
+  )
+)
 console.log('errors:', errors)
 await page.screenshot({ path: 'screenshots/repro-error-entries.png' })
 await app.close()

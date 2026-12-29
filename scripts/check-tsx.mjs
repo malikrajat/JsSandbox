@@ -9,9 +9,12 @@ await page.waitForTimeout(200)
 await page.selectOption('.language-select', 'tsx')
 await page.evaluate(() => {
   const api = window.__jssandboxMonaco
-  api.editor.getEditors()[0].getModel().setValue(
-    "import React from 'react'\nconst element = <div>Hello from TSX</div>\n'TSX rendered: ' + element.type"
-  )
+  api.editor
+    .getEditors()[0]
+    .getModel()
+    .setValue(
+      "import React from 'react'\nconst element = <div>Hello from TSX</div>\n'TSX rendered: ' + element.type"
+    )
 })
 await page.locator('.run-button').click()
 await page.waitForTimeout(4_000)

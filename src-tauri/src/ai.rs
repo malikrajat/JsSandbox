@@ -32,8 +32,24 @@ fn normalize_base_url(value: &str, fallback: &str) -> Result<String, String> {
         value.trim()
     };
     let url = url::Url::parse(trimmed).map_err(|_| format!("Invalid API base URL: {trimmed}"))?;
-    if url.scheme() != "https" && url.scheme() != "http" {
-        return Err("The API base URL must start with https:// or http://".to_string());
+    let loopback = match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    };
+    match url.scheme() {
+        "https" => {}
+        "http" if loopback => {}
+        "http" => {
+            return Err(
+                "The API base URL must use https:// (http:// is only allowed for localhost)."
+                    .to_string(),
+            );
+        }
+        _ => {
+            return Err("The API base URL must start with https:// or http://".to_string());
+        }
     }
     Ok(trimmed.trim_end_matches('/').to_string())
 }
@@ -243,7 +259,7 @@ pub async fn chat(state: &AppState, request: AiChatRequest) -> Result<AiTextResp
     };
 
     let mut builder = state
-        .http
+        .ai_http
         .post(&url)
         .timeout(REQUEST_TIMEOUT)
         .header("content-type", "application/json");
@@ -312,7 +328,7 @@ pub async fn list_models(
         open_ai_models_url(&request.base_url)?
     };
 
-    let mut builder = state.http.get(&url).timeout(MODELS_TIMEOUT);
+    let mut builder = state.ai_http.get(&url).timeout(MODELS_TIMEOUT);
     if anthropic {
         builder = builder.header("anthropic-version", "2023-06-01");
         if let Some(key) = &api_key {
@@ -365,4 +381,78 @@ pub async fn list_models(
     models.dedup();
 
     Ok(AiModelsResponse { models })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        anthropic_models_url, anthropic_url, normalize_base_url, open_ai_models_url, open_ai_url,
+    };
+
+    #[test]
+    fn allows_https_and_loopback_http_base_urls() {
+        assert_eq!(
+            normalize_base_url("https://api.example.com/v1/", "").as_deref(),
+            Ok("https://api.example.com/v1")
+        );
+        assert_eq!(
+            normalize_base_url("http://localhost:11434/v1", "").as_deref(),
+            Ok("http://localhost:11434/v1")
+        );
+        assert_eq!(
+            normalize_base_url("http://127.0.0.1:11434/v1", "").as_deref(),
+            Ok("http://127.0.0.1:11434/v1")
+        );
+        assert_eq!(
+            normalize_base_url("http://[::1]:11434/v1", "").as_deref(),
+            Ok("http://[::1]:11434/v1")
+        );
+        assert_eq!(
+            normalize_base_url("", "http://localhost:11434/v1").as_deref(),
+            Ok("http://localhost:11434/v1")
+        );
+    }
+
+    #[test]
+    fn rejects_insecure_remote_base_urls() {
+        for value in [
+            "http://api.example.com/v1",
+            "http://192.168.1.5:11434/v1",
+            "http://10.0.0.2/v1",
+            "ftp://example.com/v1",
+            "not a url",
+        ] {
+            assert!(
+                normalize_base_url(value, "").is_err(),
+                "{value} should be rejected"
+            );
+        }
+        assert_eq!(
+            normalize_base_url("http://example.com/v1", ""),
+            Err(
+                "The API base URL must use https:// (http:// is only allowed for localhost)."
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn builds_provider_urls() {
+        assert_eq!(
+            open_ai_url("https://api.example.com/v1/").as_deref(),
+            Ok("https://api.example.com/v1/chat/completions")
+        );
+        assert_eq!(
+            open_ai_models_url("https://api.example.com/v1").as_deref(),
+            Ok("https://api.example.com/v1/models")
+        );
+        assert_eq!(
+            anthropic_url("https://api.example.com").as_deref(),
+            Ok("https://api.example.com/v1/messages")
+        );
+        assert_eq!(
+            anthropic_models_url("https://api.example.com/v1").as_deref(),
+            Ok("https://api.example.com/v1/models")
+        );
+    }
 }

@@ -69,9 +69,7 @@ test('redacts secrets and AI payloads while summarizing findings', () => {
   assert.ok(labels.includes('Provider API key'))
   assert.ok(labels.includes('Authorization header'))
 
-  const envVars = [
-    { id: '1', key: 'TOKEN', value: envSecret, enabled: true, secret: true }
-  ]
+  const envVars = [{ id: '1', key: 'TOKEN', value: envSecret, enabled: true, secret: true }]
   const request = {
     provider: 'openai',
     providerId: 'openai',
@@ -108,11 +106,16 @@ test('formats run evidence and builds explain/fix prompts', () => {
     cwd: '/tmp/demo',
     entries: [
       { id: 1, kind: 'log', text: 'starting', line: 1, timestamp: 1 },
-      { id: 2, kind: 'error', title: 'Runtime error', text: 'TypeError: boom', line: 2, timestamp: 2 }
+      {
+        id: 2,
+        kind: 'error',
+        title: 'Runtime error',
+        text: 'TypeError: boom',
+        line: 2,
+        timestamp: 2
+      }
     ],
-    timeline: [
-      { id: 1, line: 2, status: 'error', durationMs: 3, text: 'TypeError: boom' }
-    ],
+    timeline: [{ id: 1, line: 2, status: 'error', durationMs: 3, text: 'TypeError: boom' }],
     marker: { line: 2, column: 13, message: 'Runtime error' },
     tests: [
       { kind: 'test', id: 't1', name: 'works', status: 'passed', durationMs: 1 },
@@ -192,7 +195,10 @@ test('builds an embeddable iframe snippet as a self-contained sandboxed document
   assert.match(snippet, /^<iframe /)
   assert.match(snippet, /title="Demo &quot;embed&quot;"/)
   assert.match(snippet, /height:420px/)
-  assert.match(snippet, /sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"/)
+  assert.match(
+    snippet,
+    /sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"/
+  )
   assert.equal(snippet.includes('allow-same-origin'), false)
   assert.match(snippet, /srcdoc="&lt;!doctype html&gt;/)
   assert.equal(snippet.includes('http://'), false)

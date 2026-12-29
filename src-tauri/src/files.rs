@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
@@ -8,6 +9,59 @@ use tauri_plugin_opener::OpenerExt;
 use crate::models::{OpenFileResult, SaveFileRequest, SaveFileResult, WorkspacePreview};
 
 const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn validate_content_size(content: &str) -> Result<(), String> {
+    if content.len() as u64 > MAX_FILE_BYTES {
+        Err("That snippet is larger than 5 MB and cannot be saved.".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Writes a sibling temporary file, flushes it, then renames it over `path`
+/// so an interrupted save cannot truncate the existing file.
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let existing_permissions = fs::metadata(path)
+        .ok()
+        .map(|metadata| metadata.permissions());
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("file");
+    let temporary = parent.join(format!(
+        ".{file_name}.{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ));
+
+    let result = (|| -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Some(permissions) = existing_permissions {
+            fs::set_permissions(&temporary, permissions)?;
+        }
+        drop(file);
+        fs::rename(&temporary, path)?;
+        #[cfg(unix)]
+        {
+            let _ = fs::File::open(parent).and_then(|directory| directory.sync_all());
+        }
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|error| error.to_string())
+}
 
 fn add_filters<R: tauri::Runtime>(
     builder: tauri_plugin_dialog::FileDialogBuilder<R>,
@@ -158,9 +212,7 @@ pub fn save_text_file(
     app: &AppHandle,
     request: SaveFileRequest,
 ) -> Result<Option<SaveFileResult>, String> {
-    if request.content.chars().count() > MAX_FILE_BYTES as usize {
-        return Err("That snippet is larger than 5 MB and cannot be saved.".to_string());
-    }
+    validate_content_size(&request.content)?;
 
     let mut target = request
         .path
@@ -198,7 +250,7 @@ pub fn save_text_file(
     }
 
     let target = target.ok_or_else(|| "Invalid save request.".to_string())?;
-    fs::write(&target, request.content.as_bytes()).map_err(|error| error.to_string())?;
+    atomic_write(&target, request.content.as_bytes())?;
 
     Ok(Some(SaveFileResult {
         path: target.to_string_lossy().to_string(),
@@ -231,4 +283,34 @@ pub fn open_external(app: &AppHandle, raw_url: &str) -> Result<(), String> {
     app.opener()
         .open_url(url.to_string(), None::<&str>)
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{atomic_write, validate_content_size, MAX_FILE_BYTES};
+    use std::fs;
+
+    #[test]
+    fn validates_utf8_content_by_byte_length() {
+        assert!(validate_content_size("hello").is_ok());
+        let huge = "é".repeat((MAX_FILE_BYTES as usize / 2) + 1);
+        assert!(huge.chars().count() < MAX_FILE_BYTES as usize);
+        assert!(validate_content_size(&huge).is_err());
+    }
+
+    #[test]
+    fn atomic_write_replaces_content_without_leaving_temporary_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("snippet.js");
+        fs::write(&target, b"old content").unwrap();
+
+        atomic_write(&target, b"new content").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new content");
+
+        let entries = fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(entries, vec!["snippet.js".to_string()]);
+    }
 }

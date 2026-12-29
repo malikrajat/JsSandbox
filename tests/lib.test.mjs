@@ -155,7 +155,10 @@ test('parses valid bug capsules and rejects malformed payloads', () => {
 
   assert.equal(capsule.parseBugCapsule('not json'), null)
   assert.equal(capsule.parseBugCapsule(JSON.stringify({ format: 'other', code: 'x' })), null)
-  assert.equal(capsule.parseBugCapsule(JSON.stringify({ format: 'jssandbox-capsule', code: '' })), null)
+  assert.equal(
+    capsule.parseBugCapsule(JSON.stringify({ format: 'jssandbox-capsule', code: '' })),
+    null
+  )
 
   const minimal = capsule.parseBugCapsule(
     JSON.stringify({ format: 'jssandbox-capsule', code: 'x', language: 'weird', runtime: 'weird' })

@@ -100,11 +100,9 @@ await page.evaluate(() => {
 })
 await page.waitForTimeout(250)
 await page.getByRole('button', { name: /Run current \(L1\)/ }).click()
-await page.waitForFunction(
-  () => document.querySelectorAll('.lab-test-row').length === 1,
-  null,
-  { timeout: 10_000 }
-)
+await page.waitForFunction(() => document.querySelectorAll('.lab-test-row').length === 1, null, {
+  timeout: 10_000
+})
 assert.match(await page.locator('.lab-test-row').innerText(), /adds numbers/)
 
 // Benchmarks + baselines.
@@ -281,15 +279,15 @@ assert.equal(profilesStored.profiles.length, 2)
 assert.equal(profilesStored.profiles[1].name, 'Staging')
 await closeModal('.modal-settings')
 
-await setCode("console.log(process.env.API_BASE_URL, process.env.MODE)")
+await setCode('console.log(process.env.API_BASE_URL, process.env.MODE)')
 await runAndWait()
 let consoleText = await page.locator('.console-body').innerText()
 assert.match(consoleText, /https:\/\/staging\.example\.com/)
 assert.match(consoleText, /staging/)
 const profileSelect = page.locator('.env-profile-chip select')
-const profileIds = await profileSelect.locator('option').evaluateAll((options) =>
-  options.map((option) => option.value)
-)
+const profileIds = await profileSelect
+  .locator('option')
+  .evaluateAll((options) => options.map((option) => option.value))
 await profileSelect.selectOption(profileIds[0])
 await page.waitForTimeout(200)
 await runAndWait()
@@ -360,7 +358,7 @@ assert.ok(exportedSnapshot.tabs.length >= 2)
 const importedSnapshot = {
   ...exportedSnapshot,
   notes: 'Imported workspace snapshot',
-  code: "console.log(process.env.API_BASE_URL, process.env.MODE)",
+  code: 'console.log(process.env.API_BASE_URL, process.env.MODE)',
   language: 'typescript',
   runtime: 'node',
   tabs: [
@@ -373,7 +371,7 @@ const importedSnapshot = {
     },
     {
       name: 'Imported B',
-      code: "console.log(process.env.API_BASE_URL, process.env.MODE)",
+      code: 'console.log(process.env.API_BASE_URL, process.env.MODE)',
       language: 'typescript',
       runtime: 'node',
       preview: false

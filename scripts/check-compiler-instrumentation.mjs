@@ -82,9 +82,7 @@ async function runCompiled(code) {
 
 // 2. Explicit magic comment expression logs after the line executes.
 {
-  const code = await compileOk(
-    ['const a = 2', 'const b = a + 3 //? b * 10', 'b'].join('\n')
-  )
+  const code = await compileOk(['const a = 2', 'const b = a + 3 //? b * 10', 'b'].join('\n'))
   const { magic, results, errors } = await runCompiled(code)
   assert.deepEqual(errors, [])
   assert.deepEqual(magic, [[2, 50]])
@@ -93,9 +91,7 @@ async function runCompiled(code) {
 
 // 3. Empty //? logs the declared variable or expression on that line.
 {
-  const variableCode = await compileOk(
-    ['const a = 4', 'const b = a + 1 //?', 'b'].join('\n')
-  )
+  const variableCode = await compileOk(['const a = 4', 'const b = a + 1 //?', 'b'].join('\n'))
   const variableRun = await runCompiled(variableCode)
   assert.deepEqual(variableRun.magic, [[2, 5]])
 

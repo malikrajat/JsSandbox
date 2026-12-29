@@ -14,9 +14,5 @@
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
     "noEmit": true
   },
-  "include": [
-    "vite.config.ts",
-    "src/engine/**/*.ts",
-    "src/shared/**/*.ts"
-  ]
+  "include": ["vite.config.ts", "src/engine/**/*.ts", "src/shared/**/*.ts"]
 }

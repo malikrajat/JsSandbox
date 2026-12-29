@@ -35,7 +35,7 @@ after(async () => {
 })
 
 test('compiles JavaScript and TypeScript snippets', async () => {
-  const javascript = await compileSnippet("const answer = 6 * 7\nanswer", 'javascript', root, {
+  const javascript = await compileSnippet('const answer = 6 * 7\nanswer', 'javascript', root, {
     runtime: 'node'
   })
   assert.equal(javascript.ok, true)
@@ -70,9 +70,39 @@ test('rewrites test() and bench() calls with their source line numbers', async (
   assert.match(result.code, /__JSSANDBOX_TEST__\?\.\(8, it\)/)
 })
 
+test('does not rewrite lab calls shadowed by user bindings', async () => {
+  const cases = [
+    'function test(x) { return x * 2 }\nconsole.log(test(21))',
+    'const it = (value) => value + 1\nconsole.log(it(1))',
+    'const { bench } = { bench: (value) => value * 3 }\nconsole.log(bench(2))',
+    'console.log(((test) => test(5))((value) => value))',
+    'try { throw 1 } catch (test) { console.log(test) }'
+  ]
+  for (const source of cases) {
+    const result = await compileSnippet(source, 'javascript', root, { runtime: 'node' })
+    assert.equal(result.ok, true, source)
+    assert.doesNotMatch(result.code, /__JSSANDBOX_(?:TEST|BENCH)__/, source)
+  }
+})
+
+test('still rewrites lab calls when only inner scopes shadow the name', async () => {
+  const source = [
+    "describe('mixed', () => {",
+    "  test('rewritten', () => { expect(true).toBe(true) })",
+    '  ;(() => {',
+    '    const test = (value) => value',
+    '    test(1)',
+    '  })()',
+    '})'
+  ].join('\n')
+  const result = await compileSnippet(source, 'javascript', root, { runtime: 'node' })
+  assert.equal(result.ok, true)
+  assert.equal(result.code.match(/__JSSANDBOX_TEST__\?\./g)?.length, 1)
+})
+
 test('compiles JSX when React is resolvable', async () => {
   const result = await compileSnippet(
-    "const element = <div>hello</div>\nelement.type",
+    'const element = <div>hello</div>\nelement.type',
     'jsx',
     root,
     { runtime: 'node' }
@@ -101,7 +131,10 @@ test('adds the browser runtime hint for Node built-ins', async () => {
     runtime: 'browser'
   })
   assert.equal(result.ok, false)
-  assert.match(result.error.text, /Node\.js built-in modules are not available in the Browser runtime/)
+  assert.match(
+    result.error.text,
+    /Node\.js built-in modules are not available in the Browser runtime/
+  )
 })
 
 test('uses the lenient unbundled path for runtime-only const assignment errors', async () => {

@@ -1,13 +1,7 @@
 import { useState } from 'react'
 import type { LabBenchResult, LabTestResult } from '../../../shared/types'
 import type { BenchBaseline } from '../types'
-import {
-  compareBenchmarks,
-  formatBytes,
-  formatMs,
-  formatOps,
-  summarizeTests
-} from '../lib/lab'
+import { compareBenchmarks, formatBytes, formatMs, formatOps, summarizeTests } from '../lib/lab'
 
 export interface LabPanelProps {
   mode: 'tests' | 'bench'
@@ -73,7 +67,9 @@ export function LabPanel({
             {tests.length > 0 ? (
               <>
                 <span className="lab-pill is-passed">{summary.passed} passed</span>
-                {summary.failed > 0 && <span className="lab-pill is-failed">{summary.failed} failed</span>}
+                {summary.failed > 0 && (
+                  <span className="lab-pill is-failed">{summary.failed} failed</span>
+                )}
                 <span className="lab-muted">{formatMs(summary.durationMs)} total</span>
               </>
             ) : (
@@ -126,18 +122,15 @@ export function LabPanel({
           <div className="lab-empty">
             <h3>Test your snippet inline</h3>
             <p>
-              Call <code>test(name, fn)</code> and assert with <code>expect()</code>. A failing assertion marks
-              its line in the gutter and shows expected vs actual here.
+              Call <code>test(name, fn)</code> and assert with <code>expect()</code>. A failing
+              assertion marks its line in the gutter and shows expected vs actual here.
             </p>
             <pre className="lab-example">{`test('adds numbers', () => {\n  expect(1 + 1).toBe(2)\n})\n\ntest('rejects invalid input', () => {\n  expect(() => JSON.parse('{')).toThrow()\n})`}</pre>
           </div>
         ) : (
           <div className="lab-test-list">
             {tests.map((result) => (
-              <article
-                key={result.id}
-                className={`lab-test-row is-${result.status}`}
-              >
+              <article key={result.id} className={`lab-test-row is-${result.status}`}>
                 <span className="lab-test-glyph" aria-hidden="true">
                   {result.status === 'passed' ? '✓' : '✕'}
                 </span>
@@ -194,7 +187,8 @@ export function LabPanel({
         <div className="lab-summary">
           {benches.length > 0 ? (
             <span className="lab-muted">
-              {benches.length} benchmark{benches.length === 1 ? '' : 's'} · warmup, percentiles and memory captured
+              {benches.length} benchmark{benches.length === 1 ? '' : 's'} · warmup, percentiles and
+              memory captured
             </span>
           ) : (
             <span className="lab-muted">No bench() calls ran yet.</span>
@@ -224,8 +218,9 @@ export function LabPanel({
         <div className="lab-empty">
           <h3>Compare implementations</h3>
           <p>
-            Wrap two or more functions in <code>bench(name, fn)</code>. JsSandbox warms each one up, measures
-            latency percentiles and lets you save a baseline for version-to-version comparisons.
+            Wrap two or more functions in <code>bench(name, fn)</code>. JsSandbox warms each one up,
+            measures latency percentiles and lets you save a baseline for version-to-version
+            comparisons.
           </p>
           <pre className="lab-example">{`bench('for loop', () => {\n  let total = 0\n  for (let i = 0; i < 1000; i += 1) total += i\n  return total\n})\n\nbench('reduce', () => Array.from({ length: 1000 }).reduce((a, _, i) => a + i, 0))`}</pre>
         </div>

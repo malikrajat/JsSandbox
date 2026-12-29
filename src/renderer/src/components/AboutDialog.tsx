@@ -2,13 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AppInfo } from '../../../shared/types'
 import { DEVELOPER } from '../developer'
 import { PROJECT_SPONSOR_URL } from '../lib/project'
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  HeartIcon,
-  LogoMark,
-  MailIcon
-} from './icons'
+import { DownloadIcon, ExternalLinkIcon, HeartIcon, LogoMark, MailIcon } from './icons'
 import { Modal } from './Modal'
 
 export type AboutTab = 'jssandbox' | 'developer' | 'references'
@@ -23,7 +17,8 @@ interface AboutDialogProps {
 const FEATURES = [
   {
     title: 'Instant JavaScript',
-    description: 'Run JavaScript, TypeScript, JSX and TSX as you type, with results in milliseconds.'
+    description:
+      'Run JavaScript, TypeScript, JSX and TSX as you type, with results in milliseconds.'
   },
   {
     title: 'Browser & Node.js',
@@ -31,19 +26,23 @@ const FEATURES = [
   },
   {
     title: 'Real npm packages',
-    description: 'Install packages in the current workspace and get declarations, completions and types.'
+    description:
+      'Install packages in the current workspace and get declarations, completions and types.'
   },
   {
     title: 'Live diagnostics',
-    description: 'Error Lens-style inline messages, Monaco squiggles and TypeScript feedback while you type.'
+    description:
+      'Error Lens-style inline messages, Monaco squiggles and TypeScript feedback while you type.'
   },
   {
     title: 'AI assistant',
-    description: 'Bring your own key for 40+ OpenAI- and Anthropic-compatible providers. Your code and keys never go through a JsSandbox server.'
+    description:
+      'Bring your own key for 40+ OpenAI- and Anthropic-compatible providers. Your code and keys never go through a JsSandbox server.'
   },
   {
     title: 'Made to fit',
-    description: 'Twenty themes, configurable typography, Prettier formatting, Vim keys and a resizable workspace.'
+    description:
+      'Twenty themes, configurable typography, Prettier formatting, Vim keys and a resizable workspace.'
   }
 ]
 
@@ -103,7 +102,11 @@ export function AboutDialog({
           <span>JsSandbox is free and open source under the MIT License.</span>
           <span className="about-footer-author">
             Built by{' '}
-            <button type="button" className="link-button" onClick={() => openExternal(DEVELOPER.website)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => openExternal(DEVELOPER.website)}
+            >
               {DEVELOPER.name}
             </button>
           </span>
@@ -135,8 +138,8 @@ export function AboutDialog({
                 <span className="about-version">v{appInfo?.version ?? '—'}</span>
               </div>
               <p>
-                A desktop JavaScript playground with instant evaluation, real npm packages
-                and TypeScript intelligence. No account, no subscription, no telemetry.
+                A desktop JavaScript playground with instant evaluation, real npm packages and
+                TypeScript intelligence. No account, no subscription, no telemetry.
               </p>
               <div className="about-badges">
                 <span>Free</span>
@@ -163,8 +166,8 @@ export function AboutDialog({
             <div className="about-sponsor-copy">
               <h4>Sponsor JsSandbox on GitHub</h4>
               <p>
-                JsSandbox is free and MIT-licensed. If it saves you time, consider sponsoring
-                its development on GitHub Sponsors — every contribution helps keep it going.
+                JsSandbox is free and MIT-licensed. If it saves you time, consider sponsoring its
+                development on GitHub Sponsors — every contribution helps keep it going.
               </p>
               <div className="about-sponsor-actions">
                 <button

@@ -113,8 +113,7 @@ export function SnippetLibrary({
         {error && <div className="form-error">{error}</div>}
         {activeTab && (
           <div className="snippet-save-meta">
-            {LANGUAGE_LABELS[activeTab.language]} ·{' '}
-            {RUNTIME_LABELS[activeTab.runtime]} ·{' '}
+            {LANGUAGE_LABELS[activeTab.language]} · {RUNTIME_LABELS[activeTab.runtime]} ·{' '}
             {activeTab.code.split('\n').length} lines
           </div>
         )}

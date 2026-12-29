@@ -7,6 +7,112 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lab-call instrumentation no longer hijacks user functions** — `test()`,
+  `it()` and `bench()` calls now respect local bindings (functions, variables,
+  parameters, destructuring, imports, catch/loop bindings, nested scopes) and
+  only rewrite calls that resolve to the built-in lab harness.
+- **Backup import is safe by default** — AI endpoint/model config, `npmPath`,
+  `.npmrc` and the custom update feed from an imported backup are skipped unless
+  the user explicitly opts in with a warning; when skipped, this machine's
+  existing AI endpoint and sensitive settings are preserved.
+- **AI transport hardening** — AI base URLs must use HTTPS except for loopback
+  HTTP servers, and AI requests use a no-redirect client so credentials such as
+  Anthropic's `x-api-key` are never forwarded to a redirect target.
+- **Run-history output race** — batched console entries are now flushed before
+  `done`/`error` state transitions, so recorded runs and regression pins always
+  capture the final output (verified by the `proof-wave` E2E check).
+- **Formatting and CI E2E gate** — added `.prettierrc.json`/`.prettierignore`,
+  `npm run format`/`format:check` (included in `npm run lint` and CI),
+  normalized source/tests/scripts/workflows, raised the E2E harness startup
+  timeout floor to 60 seconds, and wired 12 core Windows E2E checks into CI
+  after the smoke build.
+- **Bounded console output** — the Rust runner, browser preview and renderer cap
+  per-run output (5,000 entries / about 2,000,000 characters) with one
+  truncation warning, and the renderer batches incoming entries into 16 ms
+  flushes so runaway logging cannot freeze the UI.
+- **Safe file and secret persistence** — saves are atomic, the 5 MB size check
+  uses UTF-8 bytes, `secrets.json` temp files are created with `0600` on Unix,
+  and a corrupt secrets file is reported instead of being overwritten. The run
+  cache moved to the private per-user app cache directory with `0700` Unix
+  permissions.
+- **Process-tree cleanup and UTF-8 streaming** — cancelling/timing out/idling a
+  run terminates its child process tree (Windows Job Object, Unix process
+  group), and raw stdout/stderr chunks decode UTF-8 incrementally without
+  corrupting multibyte characters split across reads.
+- **Release hardening** — devtools are debug-only (and the `devtools` Cargo
+  feature is no longer enabled in release), the Vite dev-server navigation
+  allowance is debug-only, the theme bootstrap is an external script, and
+  production builds emit the strict CSP in the HTML meta tag as well as the
+  Tauri header.
+- **Type declaration path containment** — package names and `types`/`exports`
+  targets that escape the package root (including `..` segments, backslashes,
+  absolute paths and escaping `/// <reference path>` links) are rejected before
+  filesystem access; package specifiers are validated against a strict name
+  shape.
+- **Imported capsule run validation** — capsule `.run.entries` and
+  `.run.timeline` are validated, normalized (kinds, ids, line numbers, finite
+  timings), stripped of unknown nested inspect data and capped at 500 entries /
+  timeline rows and 2,000,000 characters.
+- **Snippet environment hardening** — `sanitize_env` now blocks runtime,
+  loader and TLS/CA override variables (`NODE_PATH`,
+  `NODE_EXTRA_CA_CERTS`, `LD_PRELOAD`/`LD_LIBRARY_PATH`, `DYLD_*`,
+  `SSL_CERT_*`, CA bundle overrides, git TLS overrides and any `JSSANDBOX_*`
+  internal name) case-insensitively.
+- **Cleanup** — removed the never-emitted `exit` run event and its handlers,
+  unused snapshot/recent-file hook helpers, and the stale `3.0.0` export
+  filename fallback. Added `docs/RELEASE.md` with release, signing, SBOM and
+  platform-validation checklists.
+- **Removed unmaintained `chrono`** — update timestamp formatting now uses
+  small standard-library helpers; the Rust dependency and its audit allowlist
+  entry were removed (only the Linux keyring transitive advisories remain
+  allowlisted).
+
+### Security
+
+- **Explicit app-command ACL** — `src-tauri/build.rs` declares the 24 Rust
+  commands through Tauri's app manifest, generating `allow-*` permissions; the
+  main-window capability grants exactly those commands. Added a security test
+  asserting the registered command list, build manifest and capability stay in
+  sync.
+- **Release automation** — added `npm run sbom` (`scripts/generate-sbom.mjs`)
+  producing CycloneDX npm SBOM + `cargo metadata` + tool manifest files, and a
+  `v*`-tag release workflow that builds Windows/Linux/macOS installers, uploads
+  artifacts with SBOMs, generates `SHA256SUMS` and publishes the GitHub
+  release (signing/notarization steps remain documented in `docs/RELEASE.md`).
+- **Dependencies and CI** — upgraded `monaco-editor` to 0.58.0 and overrode
+  `dompurify` to 3.5.2 (`npm audit` clean); `cargo audit` passes with a
+  documented allowlist for unmaintained warnings (`.cargo/audit.toml`); CI
+  actions are pinned by commit SHA and the workflow adds Linux/Windows/macOS
+  coverage plus a dependency-audit job.
+- **Least-privilege renderer capability** — the main window is now granted only
+  event listen/unlisten and dialog confirm permissions instead of the broad
+  core/dialog/notification/opener defaults. The preview iframe's command
+  boundary is covered by the `preview-isolation` check.
+- **Preview iframe isolation on Windows (F-01)** — vendored `wry` 0.58.2 with a
+  documented patch (`src-tauri/vendor/wry/PATCH.md`) that guards
+  main-frame-only document-created scripts and the `window.ipc` bridge with
+  `window.top === window`. Sandboxed preview iframes no longer receive
+  `__TAURI_INTERNALS__`, `ipc`, or `isTauri`; `preview-isolation` now enforces
+  their absence in addition to blocking IPC side effects.
+
+## [4.0.0] - 2026-12-26
+
+### Highlights
+
+- **Three major roadmap waves (32 features):** Phase 7 P0, Phase 8 Proof and
+  Phase 9 Growth bring a Run Time Machine with Run Diff, Bug Capsules, a Test &
+  Benchmark Lab, Runtime Matrix, output snapshots and regression pins,
+  environment profiles, the Command Palette and Quick Open, guided tours,
+  accessibility and offline guarantees, and sharing/export workflows.
+- **AI that works from real run evidence:** Explain this run, Fix with AI plus
+  verified reruns, inline diff apply with undo, and a privacy guard that redacts
+  secrets and previews the exact payload before anything is sent.
+- **Files, backups and resilience:** file-backed tabs on disk with dirty
+  tracking, auto-save and external-change detection, full data export/import,
+  crash recovery, and a unit-test, lint, check-runner and CI foundation.
+
 ### Added
 
 - **Phase 9 Growth wave (8 features):**
@@ -159,6 +265,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated the version to **4.0.0** across npm, Cargo, Tauri, installers, update
+  feed examples and the About screen.
 - The assistant can now explain the current run or fix an error using the
   captured run evidence, and every request goes through the privacy guard with
   an optional exact payload preview; offline state is shown in the status bar
@@ -557,7 +665,8 @@ alongside the changes that define the release.
 
 - Initial repository setup, MIT license and project documentation.
 
-[Unreleased]: https://github.com/malikrajat/JsSandbox/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/malikrajat/JsSandbox/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v4.0.0
 [3.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v3.0.0
 [2.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v2.0.0
 [1.0.0]: https://github.com/malikrajat/JsSandbox/releases/tag/v1.0.0

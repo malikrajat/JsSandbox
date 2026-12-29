@@ -58,7 +58,9 @@ function DiffColumn({
   lines: DiffLine[]
   emptyLabel: string
 }) {
-  const visible = lines.filter((line) => (side === 'old' ? line.type !== 'add' : line.type !== 'remove'))
+  const visible = lines.filter((line) =>
+    side === 'old' ? line.type !== 'add' : line.type !== 'remove'
+  )
   if (visible.length === 0) {
     return <pre className="diff-column diff-empty">{emptyLabel}</pre>
   }
@@ -464,16 +466,21 @@ export function RunsPanel({
             <div className="pins-list">
               {pinnedRuns.map((pin, index) => {
                 const result = pinResults[pin.id]
-                const pinDiff = result && !result.pass && !result.skipped
-                  ? diffLines(result.expected, result.actual)
-                  : []
+                const pinDiff =
+                  result && !result.pass && !result.skipped
+                    ? diffLines(result.expected, result.actual)
+                    : []
                 return (
-                  <article className={`pin-card ${result ? (result.pass ? 'is-pass' : 'is-fail') : ''}`} key={pin.id}>
+                  <article
+                    className={`pin-card ${result ? (result.pass ? 'is-pass' : 'is-fail') : ''}`}
+                    key={pin.id}
+                  >
                     <header className="pin-card-head">
                       <div className="pin-card-title">
                         <strong>{pinName(pin, index)}</strong>
                         <span>
-                          {formatTime(pin.timestamp)} · {formatDuration(pin.durationMs)} · expected {pin.status}
+                          {formatTime(pin.timestamp)} · {formatDuration(pin.durationMs)} · expected{' '}
+                          {pin.status}
                         </span>
                       </div>
                       <div className="runs-detail-actions">
@@ -529,7 +536,9 @@ export function RunsPanel({
                     {result && (
                       <div className="pin-result">
                         {result.skipped ? (
-                          <pre className="pin-error">{result.error ?? 'This pin could not be re-checked.'}</pre>
+                          <pre className="pin-error">
+                            {result.error ?? 'This pin could not be re-checked.'}
+                          </pre>
                         ) : result.pass ? (
                           <p className="pin-pass-note">
                             Output and status still match the pinned run ({result.actualStatus}).

@@ -97,9 +97,9 @@ export function formatRunAsMarkdown(input: RunMarkdownInput): string {
     const rows = input.timeline
       .map(
         (row) =>
-          `| ${row.line} | ${row.status} | ${Math.round(row.durationMs)} ms | ${(
-            row.text || ''
-          ).replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`
+          `| ${row.line} | ${row.status} | ${Math.round(row.durationMs)} ms | ${(row.text || '')
+            .replace(/\|/g, '\\|')
+            .replace(/\n/g, ' ')} |`
       )
       .join('\n')
     sections.push(

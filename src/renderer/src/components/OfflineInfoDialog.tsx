@@ -49,9 +49,9 @@ export function OfflineInfoDialog({ open, online, onClose }: OfflineInfoDialogPr
         </section>
       </div>
       <p className="settings-note">
-        JsSandbox is local-first: editing, running snippets, history, snapshots, backups and
-        exports never wait on the network. Network features fail gracefully with their own
-        messages so offline work continues uninterrupted.
+        JsSandbox is local-first: editing, running snippets, history, snapshots, backups and exports
+        never wait on the network. Network features fail gracefully with their own messages so
+        offline work continues uninterrupted.
       </p>
     </Modal>
   )

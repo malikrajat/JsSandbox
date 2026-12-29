@@ -188,19 +188,14 @@ export function EditorPane({
           options: {
             isWholeLine: false,
             glyphMarginClassName:
-              entry.status === 'passed'
-                ? 'jssandbox-glyph-test-pass'
-                : 'jssandbox-glyph-test-fail',
+              entry.status === 'passed' ? 'jssandbox-glyph-test-pass' : 'jssandbox-glyph-test-fail',
             glyphMarginHoverMessage: {
               value: entry.message
             }
           }
         }
       })
-    testDecorationsRef.current = editor.deltaDecorations(
-      testDecorationsRef.current,
-      decorations
-    )
+    testDecorationsRef.current = editor.deltaDecorations(testDecorationsRef.current, decorations)
   }, [])
 
   useEffect(() => {
@@ -208,9 +203,7 @@ export function EditorPane({
   }, [testMarkers, language, tabId, applyTestMarkers])
 
   useEffect(() => {
-    editorRef.current
-      ?.getModel()
-      ?.updateOptions({ tabSize: settings.tabSize, insertSpaces: true })
+    editorRef.current?.getModel()?.updateOptions({ tabSize: settings.tabSize, insertSpaces: true })
   }, [settings.tabSize, tabId, language])
 
   useEffect(() => {
@@ -341,8 +334,7 @@ export function EditorPane({
           const hover = info.markers
             .map((entry) => {
               const codeValue = markerCode(entry)
-              const label =
-                entry.severity === monaco.MarkerSeverity.Error ? 'Error' : 'Warning'
+              const label = entry.severity === monaco.MarkerSeverity.Error ? 'Error' : 'Warning'
               return `**${label}${codeValue ? ` ${codeValue}` : ''}**\n\n${entry.message}`
             })
             .join('\n\n---\n\n')
@@ -354,9 +346,7 @@ export function EditorPane({
               showIfCollapsed: true,
               after: {
                 content: `  ${isError ? '✕' : '▲'} ${inlineText}`,
-                inlineClassName: isError
-                  ? 'jssandbox-inline-error'
-                  : 'jssandbox-inline-warning'
+                inlineClassName: isError ? 'jssandbox-inline-error' : 'jssandbox-inline-warning'
               },
               hoverMessage: { value: hover },
               stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges

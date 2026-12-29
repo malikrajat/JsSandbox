@@ -141,7 +141,12 @@ export function inspectValue(value: unknown, options?: InspectOptions): InspectN
       }
       if (Array.isArray(current)) {
         if (depth >= settings.maxDepth) {
-          return { kind: 'array', preview: `Array(${current.length})`, truncated: true, size: current.length }
+          return {
+            kind: 'array',
+            preview: `Array(${current.length})`,
+            truncated: true,
+            size: current.length
+          }
         }
         const entries: InspectEntry[] = []
         const limit = Math.min(current.length, settings.maxEntries)
@@ -161,7 +166,12 @@ export function inspectValue(value: unknown, options?: InspectOptions): InspectN
       }
       if (current instanceof Map) {
         if (depth >= settings.maxDepth) {
-          return { kind: 'map', preview: `Map(${current.size})`, truncated: true, size: current.size }
+          return {
+            kind: 'map',
+            preview: `Map(${current.size})`,
+            truncated: true,
+            size: current.size
+          }
         }
         const entries: InspectEntry[] = []
         let index = 0
@@ -189,7 +199,12 @@ export function inspectValue(value: unknown, options?: InspectOptions): InspectN
       }
       if (current instanceof Set) {
         if (depth >= settings.maxDepth) {
-          return { kind: 'set', preview: `Set(${current.size})`, truncated: true, size: current.size }
+          return {
+            kind: 'set',
+            preview: `Set(${current.size})`,
+            truncated: true,
+            size: current.size
+          }
         }
         const entries: InspectEntry[] = []
         let index = 0
@@ -248,12 +263,9 @@ export function inspectValue(value: unknown, options?: InspectOptions): InspectN
       let customPreview: string | undefined
       if (typeof customFormatter === 'function') {
         try {
-          const formatted = (customFormatter as (depth: number, options: unknown, inspect: unknown) => unknown).call(
-            object,
-            depth,
-            {},
-            () => ''
-          )
+          const formatted = (
+            customFormatter as (depth: number, options: unknown, inspect: unknown) => unknown
+          ).call(object, depth, {}, () => '')
           if (typeof formatted === 'string') customPreview = clip(formatted, settings.maxPreview)
         } catch {
           customPreview = undefined
@@ -292,7 +304,9 @@ export function inspectValue(value: unknown, options?: InspectOptions): InspectN
         preview:
           customPreview ??
           `${name || (isPlainObject(object) ? 'Object' : 'Object')}${
-            keys.length ? ` { ${keys.slice(0, 4).join(', ')}${keys.length > 4 ? ', …' : ''} }` : ' {}'
+            keys.length
+              ? ` { ${keys.slice(0, 4).join(', ')}${keys.length > 4 ? ', …' : ''} }`
+              : ' {}'
           }`,
         entries,
         truncated: keys.length > limit || skippedGetters > 0 || remaining <= 0,

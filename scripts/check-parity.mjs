@@ -25,7 +25,10 @@ await page.waitForSelector('.monaco-editor', { timeout: 20_000 })
 await page.waitForTimeout(2_000)
 
 console.log('runtime options:', await page.locator('.runtime-select option').allInnerTexts())
-console.log('language options:', await page.locator('.language-status-select option').allInnerTexts())
+console.log(
+  'language options:',
+  await page.locator('.language-status-select option').allInnerTexts()
+)
 console.log('activity buttons:', await page.locator('.activity-button').count())
 console.log('tab strip:', await page.locator('.tab-strip').count())
 console.log('status bar:', await page.locator('.statusbar').count())
@@ -70,8 +73,22 @@ await page.evaluate((value) => {
 await page.waitForTimeout(5_000)
 console.log('\n--- hybrid ---')
 console.log((await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
-console.log('preview h1:', await page.frameLocator('.preview-frame').locator('#hybrid').innerText().catch(() => '(missing)'))
-console.log('preview node:', await page.frameLocator('.preview-frame').locator('#node-version').innerText().catch(() => '(missing)'))
+console.log(
+  'preview h1:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#hybrid')
+    .innerText()
+    .catch(() => '(missing)')
+)
+console.log(
+  'preview node:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#node-version')
+    .innerText()
+    .catch(() => '(missing)')
+)
 console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
 await page.screenshot({ path: 'screenshots/parity-hybrid.png' })
 

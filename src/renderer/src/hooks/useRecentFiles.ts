@@ -7,7 +7,9 @@ const MAX_RECENT_FILES = 20
 function loadRecentFiles(): string[] {
   const stored = readJson<unknown>(RECENT_FILES_KEY, [])
   if (!Array.isArray(stored)) return []
-  return stored.filter((entry): entry is string => typeof entry === 'string').slice(0, MAX_RECENT_FILES)
+  return stored
+    .filter((entry): entry is string => typeof entry === 'string')
+    .slice(0, MAX_RECENT_FILES)
 }
 
 export function useRecentFiles() {
@@ -25,9 +27,5 @@ export function useRecentFiles() {
     )
   }, [])
 
-  const removeRecentFile = useCallback((path: string) => {
-    setRecentFiles((previous) => previous.filter((entry) => entry !== path))
-  }, [])
-
-  return { recentFiles, addRecentFile, removeRecentFile }
+  return { recentFiles, addRecentFile }
 }

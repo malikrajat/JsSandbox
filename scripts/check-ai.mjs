@@ -18,9 +18,7 @@ const server = createServer((request, response) => {
     if (request.url !== '/v1/chat/completions') {
       if (request.url === '/v1/models') {
         response.writeHead(200, { 'content-type': 'application/json' })
-        response.end(
-          JSON.stringify({ data: [{ id: 'mock-model' }, { id: 'mock-model-2' }] })
-        )
+        response.end(JSON.stringify({ data: [{ id: 'mock-model' }, { id: 'mock-model-2' }] }))
         return
       }
       response.writeHead(404, { 'content-type': 'application/json' })
@@ -108,7 +106,9 @@ await page.screenshot({ path: 'screenshots/v2-ai-chat.png' })
 await page.getByRole('button', { name: 'Replace code' }).click()
 await page.waitForTimeout(3_500)
 console.log('\n--- code after insert ---')
-console.log(await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
+console.log(
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
 console.log(await page.locator('.console-body').innerText())
 
 console.log('\nrequests seen:', requests.length)

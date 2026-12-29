@@ -38,6 +38,10 @@ interface RunOptions {
 }
 
 const BROWSER_TIMEOUT_MS = 20_000
+const MAX_ENTRIES = 5_000
+const MAX_ENTRY_CHARS = 2_000_000
+const TRUNCATION_NOTICE =
+  'Output truncated: further entries were hidden to keep the console responsive.'
 
 export function useRunner() {
   const [entries, setEntries] = useState<ConsoleEntry[]>([])
@@ -57,6 +61,46 @@ export function useRunner() {
   const clearOnRunRef = useRef(true)
   const autoLogRef = useRef(true)
   const redactRef = useRef<string[]>([])
+  const entryCountRef = useRef(0)
+  const entryCharsRef = useRef(0)
+  const truncationNoticeRef = useRef(false)
+  const pendingEntriesRef = useRef<ConsoleEntry[]>([])
+  const flushTimerRef = useRef<number | null>(null)
+
+  const resetEntryBudget = useCallback(() => {
+    entryCountRef.current = 0
+    entryCharsRef.current = 0
+    truncationNoticeRef.current = false
+    pendingEntriesRef.current = []
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current)
+      flushTimerRef.current = null
+    }
+  }, [])
+
+  const flushEntries = useCallback(() => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current)
+      flushTimerRef.current = null
+    }
+    if (pendingEntriesRef.current.length === 0) return
+    const batch = pendingEntriesRef.current
+    pendingEntriesRef.current = []
+    setEntries((previous) => [...previous, ...batch])
+  }, [])
+
+  const enqueueEntry = useCallback(
+    (entry: ConsoleEntry) => {
+      pendingEntriesRef.current.push(entry)
+      if (flushTimerRef.current === null) {
+        flushTimerRef.current = window.setTimeout(() => {
+          flushTimerRef.current = null
+          flushEntries()
+        }, 16)
+      }
+    },
+    [flushEntries]
+  )
 
   const browserSeqRef = useRef(0)
   const browserTokenRef = useRef(previewToken)
@@ -72,26 +116,41 @@ export function useRunner() {
       line?: number,
       inspect?: InspectNode
     ) => {
+      const size = text.length + (title?.length ?? 0)
+      if (entryCountRef.current >= MAX_ENTRIES || entryCharsRef.current + size > MAX_ENTRY_CHARS) {
+        if (!truncationNoticeRef.current) {
+          truncationNoticeRef.current = true
+          const id = counterRef.current + 1
+          counterRef.current = id
+          enqueueEntry({
+            id,
+            kind: 'warn',
+            text: TRUNCATION_NOTICE,
+            title: 'Output limit',
+            timestamp: Date.now()
+          })
+        }
+        return
+      }
+      entryCountRef.current += 1
+      entryCharsRef.current += size
       const id = counterRef.current + 1
       counterRef.current = id
       const secrets = redactRef.current
       const safeInspect = inspect
         ? redactInspectNode(inspect, (value) => redactText(value, secrets))
         : undefined
-      setEntries((previous) => [
-        ...previous,
-        {
-          id,
-          kind,
-          text: redactText(text, secrets),
-          title: title ? redactText(title, secrets) : title,
-          line,
-          timestamp: Date.now(),
-          inspect: safeInspect
-        }
-      ])
+      enqueueEntry({
+        id,
+        kind,
+        text: redactText(text, secrets),
+        title: title ? redactText(title, secrets) : title,
+        line,
+        timestamp: Date.now(),
+        inspect: safeInspect
+      })
     },
-    []
+    [enqueueEntry]
   )
 
   const addLabRecord = useCallback((record: LabRecord) => {
@@ -116,12 +175,7 @@ export function useRunner() {
   }, [])
 
   const pushTimeline = useCallback(
-    (
-      line: number | undefined,
-      status: 'ok' | 'error',
-      durationMs: number,
-      text?: string
-    ) => {
+    (line: number | undefined, status: 'ok' | 'error', durationMs: number, text?: string) => {
       if (typeof line !== 'number' || !Number.isFinite(line) || line <= 0) return
       const id = timelineCounterRef.current + 1
       timelineCounterRef.current = id
@@ -176,6 +230,7 @@ export function useRunner() {
         if (clearOnRunRef.current) {
           setEntries([])
           setTimeline([])
+          resetEntryBudget()
         }
         setTests([])
         setBenches([])
@@ -201,6 +256,7 @@ export function useRunner() {
         case 'clear':
           setEntries([])
           setTimeline([])
+          resetEntryBudget()
           break
         case 'result':
           if (autoLogRef.current) {
@@ -221,48 +277,38 @@ export function useRunner() {
           break
         case 'error':
           append('error', event.text, event.title, event.location?.line)
+          flushEntries()
           setState('error')
           setDurationMs(event.durationMs ?? null)
           setMarker(event.location ? { ...event.location, message: event.title } : null)
           break
         case 'done':
+          flushEntries()
           setState((previous) => (previous === 'error' ? 'error' : 'success'))
           setDurationMs(event.durationMs)
-          break
-        case 'exit':
-          if (event.code !== 0) {
-            append(
-              'error',
-              `The runner exited with code ${event.code ?? 'unknown'}.`,
-              'Runner stopped'
-            )
-            setState('error')
-          }
           break
       }
     })
 
     return unsubscribe
-  }, [addLabRecord, append, pushTimeline])
+  }, [addLabRecord, append, flushEntries, pushTimeline, resetEntryBudget])
 
   useEffect(() => {
     const listener = (event: MessageEvent) => {
-      const data = event.data as
-        | {
-            __jssandbox?: boolean
-            type?: string
-            token?: string
-            level?: LogLevel
-            text?: string
-            title?: string
-            durationMs?: number
-            line?: number
-            status?: string
-            location?: RunLocation
-            inspect?: InspectNode
-            record?: LabRecord
-          }
-        | null
+      const data = event.data as {
+        __jssandbox?: boolean
+        type?: string
+        token?: string
+        level?: LogLevel
+        text?: string
+        title?: string
+        durationMs?: number
+        line?: number
+        status?: string
+        location?: RunLocation
+        inspect?: InspectNode
+        record?: LabRecord
+      } | null
 
       if (!data || data.__jssandbox !== true || typeof data.token !== 'string') return
 
@@ -313,6 +359,7 @@ export function useRunner() {
         case 'clear':
           setEntries([])
           setTimeline([])
+          resetEntryBudget()
           break
         case 'result':
           if (autoLogRef.current) {
@@ -345,6 +392,7 @@ export function useRunner() {
             String(data.title ?? 'Runtime error'),
             data.location?.line
           )
+          flushEntries()
           setState('error')
           setMarker(
             data.location
@@ -359,10 +407,8 @@ export function useRunner() {
           break
         case 'finished': {
           clearBrowserTimeout()
-          const elapsed = Math.max(
-            0,
-            Math.round(performance.now() - browserStartedAtRef.current)
-          )
+          flushEntries()
+          const elapsed = Math.max(0, Math.round(performance.now() - browserStartedAtRef.current))
           setDurationMs(elapsed)
           setState((previous) => (previous === 'error' ? 'error' : 'success'))
           break
@@ -372,12 +418,15 @@ export function useRunner() {
 
     window.addEventListener('message', listener)
     return () => window.removeEventListener('message', listener)
-  }, [addLabRecord, append, clearBrowserTimeout, pushTimeline])
+  }, [addLabRecord, append, clearBrowserTimeout, flushEntries, pushTimeline, resetEntryBudget])
 
   useEffect(() => {
     return () => {
       if (browserTimeoutRef.current !== null) {
         window.clearTimeout(browserTimeoutRef.current)
+      }
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current)
       }
       void window.jssandbox.cancel()
     }
@@ -396,6 +445,7 @@ export function useRunner() {
       if (options?.clearOnRun !== false) {
         setEntries([])
         setTimeline([])
+        resetEntryBudget()
       }
       setTests([])
       setBenches([])
@@ -414,11 +464,7 @@ export function useRunner() {
         })
       } catch (reason) {
         if (seq !== browserSeqRef.current) return
-        append(
-          'error',
-          reason instanceof Error ? reason.message : String(reason),
-          'Compile error'
-        )
+        append('error', reason instanceof Error ? reason.message : String(reason), 'Compile error')
         setState('error')
         setDurationMs(Math.round(performance.now() - browserStartedAtRef.current))
         reloadPreview()
@@ -476,7 +522,7 @@ export function useRunner() {
         reloadPreview()
       }, BROWSER_TIMEOUT_MS)
     },
-    [append, reloadPreview, stopBrowser]
+    [append, reloadPreview, resetEntryBudget, stopBrowser]
   )
 
   const run = useCallback(
@@ -522,13 +568,14 @@ export function useRunner() {
     void window.jssandbox.cancel()
     setEntries([])
     setTimeline([])
+    resetEntryBudget()
     setTests([])
     setBenches([])
     setHybridHtml('')
     setState('idle')
     setDurationMs(null)
     setMarker(null)
-  }, [stopBrowser])
+  }, [resetEntryBudget, stopBrowser])
 
   const removeEntries = useCallback((ids: number[]) => {
     if (ids.length === 0) return
@@ -551,6 +598,17 @@ export function useRunner() {
         (max, entry) => Math.max(max, entry.id),
         0
       )
+      pendingEntriesRef.current = []
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current)
+        flushTimerRef.current = null
+      }
+      entryCountRef.current = snapshot.entries.length
+      entryCharsRef.current = snapshot.entries.reduce(
+        (total, entry) => total + entry.text.length + (entry.title?.length ?? 0),
+        0
+      )
+      truncationNoticeRef.current = false
       setEntries(snapshot.entries)
       setTimeline(snapshot.timeline)
       setTests(snapshot.tests ?? [])
@@ -565,9 +623,10 @@ export function useRunner() {
   const reportError = useCallback(
     (title: string, text: string) => {
       append('error', text, title)
+      flushEntries()
       setState('error')
     },
-    [append]
+    [append, flushEntries]
   )
 
   return {

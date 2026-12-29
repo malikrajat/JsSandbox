@@ -116,9 +116,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                   {command.group && <span className="palette-group">{command.group}</span>}
                   {command.title}
                 </span>
-                {command.shortcut && (
-                  <span className="palette-shortcut">{command.shortcut}</span>
-                )}
+                {command.shortcut && <span className="palette-shortcut">{command.shortcut}</span>}
               </button>
             ))
           )}

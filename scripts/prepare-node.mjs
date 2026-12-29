@@ -14,7 +14,11 @@ const NODE_DIST_BASE = `https://nodejs.org/dist/v${version}`
 let checksumsPromise = null
 
 function hostTriple() {
-  const platform = isWindows ? 'pc-windows-msvc' : process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-gnu'
+  const platform = isWindows
+    ? 'pc-windows-msvc'
+    : process.platform === 'darwin'
+      ? 'apple-darwin'
+      : 'unknown-linux-gnu'
   return `${process.arch === 'x64' ? 'x86_64' : process.arch === 'arm64' ? 'aarch64' : process.arch}-${platform}`
 }
 
@@ -130,7 +134,9 @@ async function nodeChecksums() {
 }
 
 async function sha256File(path) {
-  return createHash('sha256').update(await readFile(path)).digest('hex')
+  return createHash('sha256')
+    .update(await readFile(path))
+    .digest('hex')
 }
 
 async function verifyNodeArchive(archivePath, archiveName) {
@@ -141,9 +147,7 @@ async function verifyNodeArchive(archivePath, archiveName) {
   }
   const actual = await sha256File(archivePath)
   if (actual !== expected) {
-    throw new Error(
-      `SHA-256 mismatch for ${archiveName}: expected ${expected}, got ${actual}.`
-    )
+    throw new Error(`SHA-256 mismatch for ${archiveName}: expected ${expected}, got ${actual}.`)
   }
   console.log(`[node] verified SHA-256 for ${archiveName}`)
   return actual

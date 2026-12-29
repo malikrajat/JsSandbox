@@ -19,9 +19,7 @@ interface TabDefaults {
 }
 
 function isLanguage(value: unknown): value is Language {
-  return (
-    value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
-  )
+  return value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
 }
 
 function isRuntime(value: unknown): value is Runtime {
@@ -35,14 +33,10 @@ function normalizeTab(value: unknown): Tab | null {
 
   const runtime = isRuntime(raw.runtime) ? raw.runtime : 'node'
   const name =
-    typeof raw.name === 'string' && raw.name.trim()
-      ? raw.name.trim().slice(0, 80)
-      : 'Snippet'
+    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Snippet'
   const code = raw.code
   const filePath =
-    typeof raw.filePath === 'string' && raw.filePath.trim()
-      ? raw.filePath
-      : undefined
+    typeof raw.filePath === 'string' && raw.filePath.trim() ? raw.filePath : undefined
 
   return {
     id: raw.id,
@@ -52,8 +46,7 @@ function normalizeTab(value: unknown): Tab | null {
     runtime,
     preview: typeof raw.preview === 'boolean' ? raw.preview : runtime !== 'node',
     filePath,
-    savedCode:
-      typeof raw.savedCode === 'string' ? raw.savedCode : filePath ? code : undefined
+    savedCode: typeof raw.savedCode === 'string' ? raw.savedCode : filePath ? code : undefined
   }
 }
 
@@ -121,9 +114,7 @@ export function useTabs(defaults: TabDefaults) {
 
   const selectTab = useCallback((id: string) => {
     setState((previous) =>
-      previous.tabs.some((tab) => tab.id === id)
-        ? { ...previous, activeId: id }
-        : previous
+      previous.tabs.some((tab) => tab.id === id) ? { ...previous, activeId: id } : previous
     )
   }, [])
 
@@ -137,9 +128,7 @@ export function useTabs(defaults: TabDefaults) {
   const updateActive = useCallback((patch: Partial<Tab>) => {
     setState((previous) => ({
       ...previous,
-      tabs: previous.tabs.map((tab) =>
-        tab.id === previous.activeId ? { ...tab, ...patch } : tab
-      )
+      tabs: previous.tabs.map((tab) => (tab.id === previous.activeId ? { ...tab, ...patch } : tab))
     }))
   }, [])
 
@@ -167,10 +156,7 @@ export function useTabs(defaults: TabDefaults) {
     const index = current.tabs.findIndex((tab) => tab.id === id)
     if (index === -1) return
     const tab = current.tabs[index]
-    closedTabsRef.current = [
-      ...closedTabsRef.current.slice(-19),
-      { tab, index }
-    ]
+    closedTabsRef.current = [...closedTabsRef.current.slice(-19), { tab, index }]
     setClosedCount(closedTabsRef.current.length)
 
     setState((previous) => {
@@ -193,11 +179,7 @@ export function useTabs(defaults: TabDefaults) {
     setState((previous) => {
       if (previous.tabs.some((tab) => tab.id === closed.tab.id)) return previous
       const index = Math.max(0, Math.min(closed.index, previous.tabs.length))
-      const tabs = [
-        ...previous.tabs.slice(0, index),
-        closed.tab,
-        ...previous.tabs.slice(index)
-      ]
+      const tabs = [...previous.tabs.slice(0, index), closed.tab, ...previous.tabs.slice(index)]
       return { tabs, activeId: closed.tab.id }
     })
   }, [])
@@ -236,16 +218,18 @@ export function useTabs(defaults: TabDefaults) {
       }>,
       activeIndex = 0
     ) => {
-      const tabs = inputs.map((input) => {
-        const runtime = isRuntime(input.runtime) ? input.runtime : 'node'
-        return normalizeTab({
-          ...input,
-          id: newId(),
-          name: input.name,
-          runtime,
-          preview: input.preview ?? runtime !== 'node'
+      const tabs = inputs
+        .map((input) => {
+          const runtime = isRuntime(input.runtime) ? input.runtime : 'node'
+          return normalizeTab({
+            ...input,
+            id: newId(),
+            name: input.name,
+            runtime,
+            preview: input.preview ?? runtime !== 'node'
+          })
         })
-      }).filter((tab): tab is Tab => tab !== null)
+        .filter((tab): tab is Tab => tab !== null)
       if (tabs.length === 0) return
       const index = Math.max(0, Math.min(tabs.length - 1, Math.round(activeIndex) || 0))
       closedTabsRef.current = []

@@ -115,8 +115,8 @@ export function UpdatePrompt({
               JsSandbox <span>{latest}</span>
             </h3>
             <p>
-              You are running {update.currentVersion}. Download the latest build to pick up
-              the newest fixes and features.
+              You are running {update.currentVersion}. Download the latest build to pick up the
+              newest fixes and features.
             </p>
           </div>
         </div>

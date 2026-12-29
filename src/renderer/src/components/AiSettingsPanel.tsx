@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AiConfig } from '../types'
-import {
-  AI_PROVIDERS,
-  AI_PROVIDER_GROUPS,
-  getAiProvider
-} from '../types'
+import { AI_PROVIDERS, AI_PROVIDER_GROUPS, getAiProvider } from '../types'
 import { EyeIcon, EyeOffIcon, KeyIcon, RefreshIcon } from './icons'
 
 interface AiSettingsPanelProps {
@@ -15,8 +11,7 @@ interface AiSettingsPanelProps {
   onKeyStatusChange: (hasKey: boolean) => void
 }
 
-const IS_WINDOWS =
-  typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
 const SECURE_STORAGE_LABEL = IS_WINDOWS
   ? 'Windows DPAPI credential storage'
@@ -88,13 +83,7 @@ export function AiSettingsPanel({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [
-    config.baseUrl,
-    config.protocol,
-    config.provider,
-    keyRequired,
-    providerReady
-  ])
+  }, [config.baseUrl, config.protocol, config.provider, keyRequired, providerReady])
 
   const refreshModels = async () => {
     setModelsLoading(true)
@@ -195,17 +184,17 @@ export function AiSettingsPanel({
         <div>
           <h3>AI assistant</h3>
           <p>
-            Bring your own key. Requests run in the Rust backend (Tauri), keyed per provider.
-            The assistant can read the active tab and its errors, then apply returned code
-            back to the editor.
+            Bring your own key. Requests run in the Rust backend (Tauri), keyed per provider. The
+            assistant can read the active tab and its errors, then apply returned code back to the
+            editor.
           </p>
         </div>
       </div>
 
       {!online && (
         <div className="ai-offline-note" role="note">
-          You are offline. Cloud AI providers need a connection; a local model server such as
-          Ollama or LM Studio may still work. Local snippets are unaffected.
+          You are offline. Cloud AI providers need a connection; a local model server such as Ollama
+          or LM Studio may still work. Local snippets are unaffected.
         </div>
       )}
 
@@ -219,13 +208,11 @@ export function AiSettingsPanel({
           >
             {AI_PROVIDER_GROUPS.map((group) => (
               <optgroup key={group} label={group}>
-                {AI_PROVIDERS.filter((provider) => provider.group === group).map(
-                  (provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.label}
-                    </option>
-                  )
-                )}
+                {AI_PROVIDERS.filter((provider) => provider.group === group).map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.label}
+                  </option>
+                ))}
               </optgroup>
             ))}
           </select>
@@ -258,14 +245,11 @@ export function AiSettingsPanel({
             </button>
           </div>
           {models.length > 0 && (
-            <small>
-              {models.length} models available. Pick one or type a custom model name.
-            </small>
+            <small>{models.length} models available. Pick one or type a custom model name.</small>
           )}
           {models.length === 0 && !modelsLoading && !modelsError && (
             <small>
-              Suggested models: {preset.suggestions.join(', ')}. You can also type a custom
-              name.
+              Suggested models: {preset.suggestions.join(', ')}. You can also type a custom name.
             </small>
           )}
           {modelsLoading && <small>Loading models…</small>}
@@ -326,12 +310,11 @@ export function AiSettingsPanel({
           </button>
         </div>
         <small>
-          Encrypted with {SECURE_STORAGE_LABEL} when available. If secure storage
-          fails, the key falls back to the local <code>secrets.json</code> app-data
-          file (user-only permissions on Unix) unless{' '}
-          <code>JSSANDBOX_REQUIRE_SECURE_SECRETS=1</code> is set. Keys are keyed
-          per provider and never sent back to the page. The assistant sends the
-          current tab code and diagnostics you include to the selected provider.
+          Encrypted with {SECURE_STORAGE_LABEL} when available. If secure storage fails, the key
+          falls back to the local <code>secrets.json</code> app-data file (user-only permissions on
+          Unix) unless <code>JSSANDBOX_REQUIRE_SECURE_SECRETS=1</code> is set. Keys are keyed per
+          provider and never sent back to the page. The assistant sends the current tab code and
+          diagnostics you include to the selected provider.
           {preset.keyUrl && (
             <>
               {' '}
@@ -346,9 +329,7 @@ export function AiSettingsPanel({
       </label>
 
       <div className="ai-key-status-row">
-        <span
-          className={`ai-key-status ${hasKey ? 'has-key' : keyRequired ? '' : 'optional'}`}
-        >
+        <span className={`ai-key-status ${hasKey ? 'has-key' : keyRequired ? '' : 'optional'}`}>
           {hasKey ? 'Key saved' : keyRequired ? 'No key saved' : 'No key needed'}
         </span>
         {hasKey && (

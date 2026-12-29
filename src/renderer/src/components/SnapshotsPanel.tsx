@@ -107,7 +107,9 @@ export function SnapshotsPanel({
 
       <div className="snapshot-actions">
         {!hasRun && (
-          <span className="snapshot-hint">Run the snippet first, then save its output as the expected snapshot.</span>
+          <span className="snapshot-hint">
+            Run the snippet first, then save its output as the expected snapshot.
+          </span>
         )}
         {!activeSnapshot ? (
           <button
@@ -154,8 +156,8 @@ export function SnapshotsPanel({
 
       {!hasRun && activeSnapshot && (
         <p className="snapshot-hint">
-          The snapshot expects {activeSnapshot.status} · {formatMs(activeSnapshot.durationMs)}. Run the tab to
-          compare its output.
+          The snapshot expects {activeSnapshot.status} · {formatMs(activeSnapshot.durationMs)}. Run
+          the tab to compare its output.
         </p>
       )}
 
@@ -169,7 +171,9 @@ export function SnapshotsPanel({
                 <span>{activeSnapshot.output.split('\n').length} output line(s)</span>
               </div>
               <span className="update-section-label">Expected output (matches current run)</span>
-              <pre className="runs-code snapshot-output">{activeSnapshot.output || '(no output)'}</pre>
+              <pre className="runs-code snapshot-output">
+                {activeSnapshot.output || '(no output)'}
+              </pre>
             </>
           )}
           {(status === 'changed' || status === 'pending') && (
@@ -196,32 +200,28 @@ export function SnapshotsPanel({
                   </div>
                   <div className="snapshot-diff-cols">
                     <pre className="snapshot-diff-col is-expected">
-                      {comparison.expected
-                        .split('\n')
-                        .map((line, index) => (
-                          <div key={`old-${index}`} className="snapshot-diff-line">
-                            <span className="snapshot-diff-gutter">
-                              {diff.find((entry) => entry.oldLine === index + 1)?.type === 'remove'
-                                ? '-'
-                                : ' '}
-                            </span>
-                            {line || ' '}
-                          </div>
-                        ))}
+                      {comparison.expected.split('\n').map((line, index) => (
+                        <div key={`old-${index}`} className="snapshot-diff-line">
+                          <span className="snapshot-diff-gutter">
+                            {diff.find((entry) => entry.oldLine === index + 1)?.type === 'remove'
+                              ? '-'
+                              : ' '}
+                          </span>
+                          {line || ' '}
+                        </div>
+                      ))}
                     </pre>
                     <pre className="snapshot-diff-col is-actual">
-                      {comparison.actual
-                        .split('\n')
-                        .map((line, index) => (
-                          <div key={`new-${index}`} className="snapshot-diff-line">
-                            <span className="snapshot-diff-gutter">
-                              {diff.find((entry) => entry.newLine === index + 1)?.type === 'add'
-                                ? '+'
-                                : ' '}
-                            </span>
-                            {line || ' '}
-                          </div>
-                        ))}
+                      {comparison.actual.split('\n').map((line, index) => (
+                        <div key={`new-${index}`} className="snapshot-diff-line">
+                          <span className="snapshot-diff-gutter">
+                            {diff.find((entry) => entry.newLine === index + 1)?.type === 'add'
+                              ? '+'
+                              : ' '}
+                          </span>
+                          {line || ' '}
+                        </div>
+                      ))}
                     </pre>
                   </div>
                 </div>

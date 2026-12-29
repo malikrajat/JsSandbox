@@ -26,7 +26,10 @@ interface RuntimeMatrixDialogProps {
   loopProtection: boolean
   redactValues: string[]
   onClose: () => void
-  onRecordRun: (result: IsolatedRunResult, context: { code: string; language: Language; cwd: string; envKeys: string[] }) => void
+  onRecordRun: (
+    result: IsolatedRunResult,
+    context: { code: string; language: Language; cwd: string; envKeys: string[] }
+  ) => void
 }
 
 function DiffSide({
@@ -38,7 +41,9 @@ function DiffSide({
   lines: DiffLine[]
   label: string
 }) {
-  const visible = lines.filter((line) => (side === 'old' ? line.type !== 'add' : line.type !== 'remove'))
+  const visible = lines.filter((line) =>
+    side === 'old' ? line.type !== 'add' : line.type !== 'remove'
+  )
   return (
     <div className="matrix-diff-side">
       <span className="update-section-label">{label}</span>
@@ -239,7 +244,9 @@ export function RuntimeMatrixDialog({
               <header className="matrix-card-head">
                 <div>
                   <h3>{RUNTIME_MATRIX_LABELS[runtime]}</h3>
-                  <span className={`matrix-status ${result ? `is-${result.status}` : isRunning ? 'is-running' : ''}`}>
+                  <span
+                    className={`matrix-status ${result ? `is-${result.status}` : isRunning ? 'is-running' : ''}`}
+                  >
                     {result
                       ? result.status === 'success'
                         ? `✓ success · ${formatMs(result.durationMs)}`
@@ -266,7 +273,9 @@ export function RuntimeMatrixDialog({
                 </>
               ) : (
                 <div className="matrix-placeholder">
-                  {isRunning ? 'Executing snippet in an isolated runtime…' : 'Waiting for its turn.'}
+                  {isRunning
+                    ? 'Executing snippet in an isolated runtime…'
+                    : 'Waiting for its turn.'}
                 </div>
               )}
             </section>
@@ -312,7 +321,9 @@ export function RuntimeMatrixDialog({
           </div>
         ) : (
           <div className="matrix-placeholder">
-            {runningAll ? 'Outputs will be compared when each runtime finishes.' : 'Run the matrix to compare.'}
+            {runningAll
+              ? 'Outputs will be compared when each runtime finishes.'
+              : 'Run the matrix to compare.'}
           </div>
         )}
       </div>

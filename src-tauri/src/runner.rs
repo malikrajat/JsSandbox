@@ -22,12 +22,195 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_OUTPUT: usize = 200_000;
 const BLOCKED_ENV: &[&str] = &[
     "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
     "JSSANDBOX_FILE",
     "JSSANDBOX_CWD",
     "JSSANDBOX_PORT",
     "JSSANDBOX_TOKEN",
     "JSSANDBOX_LAB_LINE",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "GIT_SSL_NO_VERIFY",
 ];
+const MAX_RUN_EVENTS: usize = 5_000;
+const MAX_RUN_TEXT_CHARS: usize = 2_000_000;
+const TRUNCATION_NOTICE: &str =
+    "[output truncated] Further output was hidden after reaching the run output limit.";
+
+#[derive(Default)]
+struct OutputBudgetState {
+    events: usize,
+    chars: usize,
+    truncated: bool,
+}
+
+enum BudgetDecision {
+    Allow,
+    Truncate,
+    Drop,
+}
+
+fn reserve_output(budget: &Arc<Mutex<OutputBudgetState>>, chars: usize) -> BudgetDecision {
+    let Ok(mut state) = budget.lock() else {
+        return BudgetDecision::Allow;
+    };
+    if state.truncated {
+        return BudgetDecision::Drop;
+    }
+    if state.events >= MAX_RUN_EVENTS || state.chars.saturating_add(chars) > MAX_RUN_TEXT_CHARS {
+        state.truncated = true;
+        return BudgetDecision::Truncate;
+    }
+    state.events += 1;
+    state.chars += chars;
+    BudgetDecision::Allow
+}
+
+/// Decodes complete UTF-8 characters from arbitrary stream chunks, retaining
+/// an incomplete trailing sequence for the next read and replacing invalid
+/// bytes with U+FFFD.
+fn decode_stream_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
+    pending.extend_from_slice(chunk);
+    let mut output = String::new();
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(text) => {
+                output.push_str(text);
+                pending.clear();
+                break;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                if valid > 0 {
+                    if let Ok(text) = std::str::from_utf8(&pending[..valid]) {
+                        output.push_str(text);
+                    }
+                    pending.drain(..valid);
+                }
+                if error.error_len().is_some() {
+                    output.push('\u{FFFD}');
+                    pending.drain(..1);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    output
+}
+
+/// Best-effort process-tree handle so cancelling/timing out a run also stops
+/// descendants that inherited its pipes.
+struct ProcessTree {
+    #[cfg(windows)]
+    job: isize,
+    #[cfg(unix)]
+    pgid: Option<i32>,
+}
+
+impl ProcessTree {
+    #[cfg(windows)]
+    fn attach(child: &tokio::process::Child) -> Self {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        // SAFETY: null attributes/name create an unnamed job object; the
+        // structure is zero-initialized and its size is passed to the API.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return Self { job: 0 };
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let configured = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            let assigned = match child.raw_handle() {
+                // SAFETY: both handles are valid for the lifetime of this call.
+                Some(handle) => AssignProcessToJobObject(job, handle as HANDLE),
+                None => 0,
+            };
+            if configured == 0 || assigned == 0 {
+                // SAFETY: closing a job handle we created and no longer use.
+                CloseHandle(job);
+                return Self { job: 0 };
+            }
+            Self { job: job as isize }
+        }
+    }
+
+    #[cfg(unix)]
+    fn attach(child: &tokio::process::Child) -> Self {
+        Self {
+            pgid: child.id().map(|id| id as i32),
+        }
+    }
+
+    #[cfg(windows)]
+    fn kill(&mut self, pid: Option<u32>) {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        if self.job != 0 {
+            // SAFETY: closing the job object with KILL_ON_JOB_CLOSE terminates
+            // the assigned process tree.
+            unsafe {
+                CloseHandle(self.job as HANDLE);
+            }
+            self.job = 0;
+            return;
+        }
+        if let Some(pid) = pid {
+            use std::os::windows::process::CommandExt;
+            let mut command = std::process::Command::new("taskkill");
+            command
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x08000000);
+            let _ = command.status();
+        }
+    }
+
+    #[cfg(unix)]
+    fn kill(&mut self, _pid: Option<u32>) {
+        if let Some(pgid) = self.pgid.take() {
+            if pgid > 0 {
+                // SAFETY: kill(2) with a negative pid targets the child process
+                // group created for this run; EPERM/ESRCH are harmless here.
+                unsafe {
+                    libc::kill(-pgid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+
+    fn terminate(&mut self, child: &mut tokio::process::Child) {
+        self.kill(child.id());
+        let _ = child.start_kill();
+    }
+}
+
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        self.kill(None);
+    }
+}
 
 #[derive(Clone)]
 pub struct RunnerState {
@@ -407,6 +590,13 @@ async fn run_child(
         use std::os::windows::process::CommandExt;
         command.as_std_mut().creation_flags(0x08000000);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Put the runner in its own process group so its descendants can be
+        // terminated together when the run is cancelled or times out.
+        command.as_std_mut().process_group(0);
+    }
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -424,12 +614,14 @@ async fn run_child(
             return;
         }
     };
+    let mut tree = ProcessTree::attach(&child);
 
     let timeout_deadline = if request.loop_protection == Some(false) {
         None
     } else {
         Some(Instant::now() + runner.inner.timeout)
     };
+    let budget = Arc::new(Mutex::new(OutputBudgetState::default()));
 
     if let Some(stdout) = child.stdout.take() {
         stream_child(
@@ -438,6 +630,7 @@ async fn run_child(
             run_id.to_string(),
             stdout,
             LogLevel::Log,
+            budget.clone(),
         );
     }
     if let Some(stderr) = child.stderr.take() {
@@ -447,6 +640,7 @@ async fn run_child(
             run_id.to_string(),
             stderr,
             LogLevel::Warn,
+            budget.clone(),
         );
     }
 
@@ -454,7 +648,7 @@ async fn run_child(
     let stream = match connection {
         Ok(Ok((stream, _))) => stream,
         Ok(Err(error)) => {
-            let _ = child.start_kill();
+            tree.terminate(&mut child);
             let _ = child.wait().await;
             emit_error(
                 app,
@@ -469,7 +663,7 @@ async fn run_child(
             return;
         }
         Err(_) => {
-            let _ = child.start_kill();
+            tree.terminate(&mut child);
             let _ = child.wait().await;
             emit_error(
                 app,
@@ -489,7 +683,7 @@ async fn run_child(
     let hello = match tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await {
         Ok(Ok(Some(line))) => line,
         _ => {
-            let _ = child.start_kill();
+            tree.terminate(&mut child);
             let _ = child.wait().await;
             emit_error(
                 app,
@@ -515,7 +709,7 @@ async fn run_child(
         .map(|value| value == token)
         .unwrap_or(false);
     if !valid {
-        let _ = child.start_kill();
+        tree.terminate(&mut child);
         let _ = child.wait().await;
         emit_error(
             app,
@@ -557,7 +751,7 @@ async fn run_child(
         tokio::select! {
             _ = cancel.cancelled() => {
                 aborted = true;
-                let _ = child.start_kill();
+                tree.terminate(&mut child);
                 break;
             }
             _ = timeout_future => {
@@ -578,11 +772,11 @@ async fn run_child(
                 );
                 finish(app, runner, run_id, started);
                 finished = true;
-                let _ = child.start_kill();
+                tree.terminate(&mut child);
                 break;
             }
             _ = idle_future => {
-                let _ = child.start_kill();
+                tree.terminate(&mut child);
                 break;
             }
             line = lines.next_line() => {
@@ -597,30 +791,36 @@ async fn run_child(
                                     line,
                                     inspect,
                                 } => {
-                                    emit_event(
-                                        app,
-                                        runner,
-                                        run_id,
-                                        RunEvent::Console {
-                                            run_id: run_id.to_string(),
-                                            level,
-                                            text,
-                                            timestamp,
-                                            line,
-                                            inspect,
-                                        },
-                                    );
+                                    let chars = text.chars().count();
+                                    with_budget(app, runner, run_id, &budget, chars, || {
+                                        emit_event(
+                                            app,
+                                            runner,
+                                            run_id,
+                                            RunEvent::Console {
+                                                run_id: run_id.to_string(),
+                                                level,
+                                                text,
+                                                timestamp,
+                                                line,
+                                                inspect,
+                                            },
+                                        );
+                                    });
                                 }
                                 RunnerMessage::Lab { record } => {
-                                    emit_event(
-                                        app,
-                                        runner,
-                                        run_id,
-                                        RunEvent::Lab {
-                                            run_id: run_id.to_string(),
-                                            record,
-                                        },
-                                    );
+                                    let chars = record.to_string().len();
+                                    with_budget(app, runner, run_id, &budget, chars, || {
+                                        emit_event(
+                                            app,
+                                            runner,
+                                            run_id,
+                                            RunEvent::Lab {
+                                                run_id: run_id.to_string(),
+                                                record,
+                                            },
+                                        );
+                                    });
                                 }
                                 RunnerMessage::Clear => {
                                     emit_event(
@@ -633,15 +833,18 @@ async fn run_child(
                                     );
                                 }
                                 RunnerMessage::Dom { html } => {
-                                    emit_event(
-                                        app,
-                                        runner,
-                                        run_id,
-                                        RunEvent::Dom {
-                                            run_id: run_id.to_string(),
-                                            html,
-                                        },
-                                    );
+                                    let chars = html.chars().count();
+                                    with_budget(app, runner, run_id, &budget, chars, || {
+                                        emit_event(
+                                            app,
+                                            runner,
+                                            run_id,
+                                            RunEvent::Dom {
+                                                run_id: run_id.to_string(),
+                                                html,
+                                            },
+                                        );
+                                    });
                                 }
                                 RunnerMessage::Result {
                                     text,
@@ -649,18 +852,21 @@ async fn run_child(
                                     line,
                                     inspect,
                                 } => {
-                                    emit_event(
-                                        app,
-                                        runner,
-                                        run_id,
-                                        RunEvent::Result {
-                                            run_id: run_id.to_string(),
-                                            text,
-                                            duration_ms,
-                                            line,
-                                            inspect,
-                                        },
-                                    );
+                                    let chars = text.chars().count();
+                                    with_budget(app, runner, run_id, &budget, chars, || {
+                                        emit_event(
+                                            app,
+                                            runner,
+                                            run_id,
+                                            RunEvent::Result {
+                                                run_id: run_id.to_string(),
+                                                text,
+                                                duration_ms,
+                                                line,
+                                                inspect,
+                                            },
+                                        );
+                                    });
                                 }
                                 RunnerMessage::Timeline {
                                     line,
@@ -668,18 +874,24 @@ async fn run_child(
                                     duration_ms,
                                     text,
                                 } => {
-                                    emit_event(
-                                        app,
-                                        runner,
-                                        run_id,
-                                        RunEvent::Timeline {
-                                            run_id: run_id.to_string(),
-                                            line,
-                                            status,
-                                            duration_ms,
-                                            text,
-                                        },
-                                    );
+                                    let chars = text
+                                        .as_deref()
+                                        .map(|value| value.chars().count())
+                                        .unwrap_or(0);
+                                    with_budget(app, runner, run_id, &budget, chars, || {
+                                        emit_event(
+                                            app,
+                                            runner,
+                                            run_id,
+                                            RunEvent::Timeline {
+                                                run_id: run_id.to_string(),
+                                                line,
+                                                status,
+                                                duration_ms,
+                                                text,
+                                            },
+                                        );
+                                    });
                                 }
                                 RunnerMessage::Error { title, text, duration_ms, location } => {
                                     emit_event(
@@ -886,7 +1098,8 @@ fn sanitize_env(env: Option<&std::collections::HashMap<String, String>>) -> Vec<
                 continue;
             }
         }
-        if BLOCKED_ENV.contains(&key.as_str()) {
+        let upper = key.to_ascii_uppercase();
+        if upper.starts_with("JSSANDBOX_") || BLOCKED_ENV.contains(&upper.as_str()) {
             continue;
         }
         if value.chars().count() > 16_384 {
@@ -897,48 +1110,101 @@ fn sanitize_env(env: Option<&std::collections::HashMap<String, String>>) -> Vec<
     result
 }
 
+fn emit_truncation_event(app: &AppHandle, runner: &RunnerState, run_id: &str) {
+    emit_event(
+        app,
+        runner,
+        run_id,
+        RunEvent::Console {
+            run_id: run_id.to_string(),
+            level: LogLevel::Warn,
+            text: TRUNCATION_NOTICE.to_string(),
+            timestamp: now_ms(),
+            line: None,
+            inspect: None,
+        },
+    );
+}
+
+fn with_budget(
+    app: &AppHandle,
+    runner: &RunnerState,
+    run_id: &str,
+    budget: &Arc<Mutex<OutputBudgetState>>,
+    chars: usize,
+    emit: impl FnOnce(),
+) {
+    match reserve_output(budget, chars) {
+        BudgetDecision::Allow => emit(),
+        BudgetDecision::Truncate => emit_truncation_event(app, runner, run_id),
+        BudgetDecision::Drop => {}
+    }
+}
+
+fn emit_stream_text(
+    app: &AppHandle,
+    runner: &RunnerState,
+    run_id: &str,
+    level: LogLevel,
+    budget: &Arc<Mutex<OutputBudgetState>>,
+    text: String,
+) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let chars = text.chars().count();
+    let clipped = if chars > MAX_OUTPUT {
+        let head: String = text.chars().take(MAX_OUTPUT).collect();
+        format!("{}\n… ({} more characters)", head, chars - MAX_OUTPUT)
+    } else {
+        text
+    };
+    with_budget(app, runner, run_id, budget, clipped.chars().count(), || {
+        emit_event(
+            app,
+            runner,
+            run_id,
+            RunEvent::Console {
+                run_id: run_id.to_string(),
+                level,
+                text: clipped,
+                timestamp: now_ms(),
+                line: None,
+                inspect: None,
+            },
+        );
+    });
+}
+
 fn stream_child<R>(
     app: AppHandle,
     runner: RunnerState,
     run_id: String,
     mut stream: R,
     level: LogLevel,
+    budget: Arc<Mutex<OutputBudgetState>>,
 ) where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tauri::async_runtime::spawn(async move {
         let mut buffer = [0u8; 8192];
+        let mut pending = Vec::new();
         loop {
             match stream.read(&mut buffer).await {
-                Ok(0) => break,
+                Ok(0) => {
+                    if !pending.is_empty() {
+                        let tail = String::from_utf8_lossy(&pending).to_string();
+                        pending.clear();
+                        emit_stream_text(&app, &runner, &run_id, level, &budget, tail);
+                    }
+                    break;
+                }
                 Ok(count) => {
-                    let text = String::from_utf8_lossy(&buffer[..count]).to_string();
-                    if text.trim().is_empty() {
+                    let text = decode_stream_chunk(&mut pending, &buffer[..count]);
+                    if text.is_empty() {
                         continue;
                     }
-                    let clipped = if text.chars().count() > MAX_OUTPUT {
-                        let head: String = text.chars().take(MAX_OUTPUT).collect();
-                        format!(
-                            "{}\n… ({} more characters)",
-                            head,
-                            text.chars().count() - MAX_OUTPUT
-                        )
-                    } else {
-                        text
-                    };
-                    emit_event(
-                        &app,
-                        &runner,
-                        &run_id,
-                        RunEvent::Console {
-                            run_id: run_id.clone(),
-                            level,
-                            text: clipped,
-                            timestamp: now_ms(),
-                            line: None,
-                            inspect: None,
-                        },
-                    );
+                    emit_stream_text(&app, &runner, &run_id, level, &budget, text);
                 }
                 Err(_) => break,
             }
@@ -993,8 +1259,38 @@ fn elapsed(started: Instant) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_env, BLOCKED_ENV};
+    use super::{
+        decode_stream_chunk, reserve_output, sanitize_env, BudgetDecision, OutputBudgetState,
+        BLOCKED_ENV, MAX_RUN_EVENTS,
+    };
     use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn decodes_stream_chunks_without_splitting_utf8_characters() {
+        let text = "héllo 😀 world";
+        let bytes = text.as_bytes();
+        let mut pending = Vec::new();
+        let mut decoded = String::new();
+        for chunk in bytes.chunks(2) {
+            decoded.push_str(&decode_stream_chunk(&mut pending, chunk));
+        }
+        assert!(pending.is_empty());
+        assert_eq!(decoded, text);
+    }
+
+    #[test]
+    fn enforces_run_output_budget_with_single_truncation_notice() {
+        let budget = Arc::new(Mutex::new(OutputBudgetState::default()));
+        for _ in 0..MAX_RUN_EVENTS {
+            assert!(matches!(reserve_output(&budget, 1), BudgetDecision::Allow));
+        }
+        assert!(matches!(
+            reserve_output(&budget, 1),
+            BudgetDecision::Truncate
+        ));
+        assert!(matches!(reserve_output(&budget, 1), BudgetDecision::Drop));
+    }
 
     #[test]
     fn sanitizes_environment_variables() {
@@ -1005,12 +1301,24 @@ mod tests {
         env.insert("1INVALID".to_string(), "x".to_string());
         env.insert("BAD-KEY".to_string(), "x".to_string());
         env.insert("NODE_OPTIONS".to_string(), "--eval=1".to_string());
+        env.insert("node_options".to_string(), "--eval=1".to_string());
+        env.insert("NODE_PATH".to_string(), "/tmp".to_string());
+        env.insert("LD_PRELOAD".to_string(), "/tmp/lib.so".to_string());
+        env.insert(
+            "dyld_insert_libraries".to_string(),
+            "/tmp/lib.dylib".to_string(),
+        );
+        env.insert("SSL_CERT_FILE".to_string(), "/tmp/ca.pem".to_string());
         env.insert("JSSANDBOX_TOKEN".to_string(), "secret".to_string());
+        env.insert("jssandbox_token".to_string(), "secret".to_string());
         env.insert("LONG_VALUE".to_string(), "x".repeat(16_385));
         env.insert("EDGE_VALUE".to_string(), "y".repeat(16_384));
 
         let result = sanitize_env(Some(&env));
-        let map = result.into_iter().collect::<HashMap<_, _>>();
+        let map = result
+            .into_iter()
+            .map(|(key, value)| (key.to_ascii_uppercase(), value))
+            .collect::<HashMap<_, _>>();
         assert_eq!(map.get("VALID_KEY").map(String::as_str), Some("value"));
         assert_eq!(
             map.get("EDGE_VALUE").map(|value| value.chars().count()),
@@ -1022,6 +1330,8 @@ mod tests {
         for blocked in BLOCKED_ENV {
             assert!(!map.contains_key(*blocked));
         }
+        assert!(!map.contains_key("NODE_PATH"));
+        assert!(!map.contains_key("SSL_CERT_FILE"));
     }
 
     #[test]

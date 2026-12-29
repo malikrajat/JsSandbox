@@ -56,8 +56,7 @@ export const DEVELOPER = {
     },
     {
       title: 'Quality engineering',
-      description:
-        'Pragmatic unit, integration and end-to-end testing that reduces release risk.'
+      description: 'Pragmatic unit, integration and end-to-end testing that reduces release risk.'
     },
     {
       title: 'Technical leadership',

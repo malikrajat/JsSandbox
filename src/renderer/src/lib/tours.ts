@@ -70,7 +70,10 @@ export function readTourState(raw: string | null | undefined): TourState {
   }
 }
 
-export function shouldAutoStartTour(raw: string | null | undefined, hasPriorData: boolean): boolean {
+export function shouldAutoStartTour(
+  raw: string | null | undefined,
+  hasPriorData: boolean
+): boolean {
   if (hasPriorData) return false
   const state = readTourState(raw)
   return !state.completed && !state.dismissed

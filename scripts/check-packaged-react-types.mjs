@@ -22,8 +22,18 @@ await page.evaluate((value) => {
   window.__jssandboxMonaco.editor.getEditors()[0].getModel().setValue(value)
 }, code)
 await page.waitForTimeout(4_000)
-console.log('types chip:', await page.locator('.types-chip').count(), await page.locator('.types-chip').allInnerTexts())
-console.log('types title:', await page.locator('.types-chip').getAttribute('title').catch(() => ''))
+console.log(
+  'types chip:',
+  await page.locator('.types-chip').count(),
+  await page.locator('.types-chip').allInnerTexts()
+)
+console.log(
+  'types title:',
+  await page
+    .locator('.types-chip')
+    .getAttribute('title')
+    .catch(() => '')
+)
 const bundle = await page.evaluate(async (source) => {
   return window.jssandbox.loadTypes({
     cwd: localStorage.getItem('jssandbox:cwd') || '',

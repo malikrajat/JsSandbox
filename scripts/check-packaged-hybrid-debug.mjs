@@ -19,9 +19,12 @@ await page.waitForTimeout(1_000)
 await page.selectOption('.runtime-select', 'hybrid')
 await page.waitForTimeout(500)
 await page.evaluate(() => {
-  window.__jssandboxMonaco.editor.getEditors()[0].getModel().setValue(
-    "console.log('hybrid packaged log')\ndocument.getElementById('root').innerHTML = '<h1 id=\"h\">Hi</h1>'\n'packaged hybrid result'"
-  )
+  window.__jssandboxMonaco.editor
+    .getEditors()[0]
+    .getModel()
+    .setValue(
+      "console.log('hybrid packaged log')\ndocument.getElementById('root').innerHTML = '<h1 id=\"h\">Hi</h1>'\n'packaged hybrid result'"
+    )
 })
 for (let i = 0; i < 8; i += 1) {
   await page.waitForTimeout(1_500)
@@ -32,5 +35,12 @@ for (let i = 0; i < 8; i += 1) {
     (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
   )
 }
-console.log('preview:', await page.frameLocator('.preview-frame').locator('#h').innerText().catch(() => '(missing)'))
+console.log(
+  'preview:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#h')
+    .innerText()
+    .catch(() => '(missing)')
+)
 await app.close()

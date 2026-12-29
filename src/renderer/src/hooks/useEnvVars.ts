@@ -40,9 +40,7 @@ function normalizeProfile(value: unknown): EnvProfile | null {
   return {
     id: raw.id,
     name:
-      typeof raw.name === 'string' && raw.name.trim()
-        ? raw.name.trim().slice(0, 80)
-        : 'Profile',
+      typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Profile',
     baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl.slice(0, 2048) : '',
     vars
   }
@@ -137,17 +135,14 @@ export function useEnvVars() {
     writeJson(ENV_KEY, envVars)
   }, [state, envVars])
 
-  const updateActiveProfile = useCallback(
-    (updater: (profile: EnvProfile) => EnvProfile) => {
-      setState((previous) => ({
-        ...previous,
-        profiles: previous.profiles.map((profile) =>
-          profile.id === previous.activeProfileId ? updater(profile) : profile
-        )
-      }))
-    },
-    []
-  )
+  const updateActiveProfile = useCallback((updater: (profile: EnvProfile) => EnvProfile) => {
+    setState((previous) => ({
+      ...previous,
+      profiles: previous.profiles.map((profile) =>
+        profile.id === previous.activeProfileId ? updater(profile) : profile
+      )
+    }))
+  }, [])
 
   const add = useCallback(() => {
     updateActiveProfile((profile) => ({
@@ -160,9 +155,7 @@ export function useEnvVars() {
     (id: string, patch: Partial<EnvVar>) => {
       updateActiveProfile((profile) => ({
         ...profile,
-        vars: profile.vars.map((entry) =>
-          entry.id === id ? { ...entry, ...patch } : entry
-        )
+        vars: profile.vars.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry))
       }))
     },
     [updateActiveProfile]
@@ -193,22 +186,25 @@ export function useEnvVars() {
     })
   }, [])
 
-  const updateProfile = useCallback((id: string, patch: Partial<Pick<EnvProfile, 'name' | 'baseUrl'>>) => {
-    setState((previous) => ({
-      ...previous,
-      profiles: previous.profiles.map((profile) =>
-        profile.id === id
-          ? {
-              ...profile,
-              ...patch,
-              name: patch.name !== undefined ? patch.name.slice(0, 80) : profile.name,
-              baseUrl:
-                patch.baseUrl !== undefined ? patch.baseUrl.slice(0, 2048) : profile.baseUrl
-            }
-          : profile
-      )
-    }))
-  }, [])
+  const updateProfile = useCallback(
+    (id: string, patch: Partial<Pick<EnvProfile, 'name' | 'baseUrl'>>) => {
+      setState((previous) => ({
+        ...previous,
+        profiles: previous.profiles.map((profile) =>
+          profile.id === id
+            ? {
+                ...profile,
+                ...patch,
+                name: patch.name !== undefined ? patch.name.slice(0, 80) : profile.name,
+                baseUrl:
+                  patch.baseUrl !== undefined ? patch.baseUrl.slice(0, 2048) : profile.baseUrl
+              }
+            : profile
+        )
+      }))
+    },
+    []
+  )
 
   const removeProfile = useCallback((id: string) => {
     setState((previous) => {
@@ -232,14 +228,11 @@ export function useEnvVars() {
     )
   }, [])
 
-  const importProfiles = useCallback(
-    (imported: ImportedProfileShape[], activeIndex?: number) => {
-      setState((previous) =>
-        materializeImportedProfiles(imported, previous.profiles, activeIndex ?? 0)
-      )
-    },
-    []
-  )
+  const importProfiles = useCallback((imported: ImportedProfileShape[], activeIndex?: number) => {
+    setState((previous) =>
+      materializeImportedProfiles(imported, previous.profiles, activeIndex ?? 0)
+    )
+  }, [])
 
   return useMemo(
     () => ({

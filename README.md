@@ -2,7 +2,7 @@
 
 [![Sponsor JsSandbox on GitHub](https://img.shields.io/badge/Sponsor%20JsSandbox-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/malikrajat)
 
-**Version 3.0.0** — a free, open-source JavaScript playground for your desktop.
+**Version 4.0.0** — a free, open-source JavaScript playground for your desktop.
 
 JsSandbox is a from-scratch, MIT-licensed scratchpad where JavaScript, TypeScript,
 JSX, and TSX run as you type. It is not affiliated with, copied from, or built on
@@ -244,7 +244,9 @@ Tauri. See [Migrating from 2.x](#migrating-from-2x) for the details.
   still-failing banner.
 - API keys are stored per provider with Windows DPAPI credential protection
   (or the operating system's secure storage elsewhere) and are used only in the
-  Rust backend.
+  Rust backend. AI base URLs must use `https://`; plain `http://` is only
+  accepted for loopback servers (`localhost`, `127.0.0.1`, `::1`) such as local
+  Ollama or LM Studio instances, and AI requests do not follow redirects.
 
 ## Screenshots
 
@@ -457,11 +459,16 @@ Open **Settings → Data** (or use the command palette / Tools menu) to export
 every `jssandbox:` local-storage entry — tabs, snippets, environment profiles,
 runs and pins, snapshots, benchmark baselines, settings, recent files and more —
 as one `jssandbox-backup` JSON archive. Importing validates the archive, shows
-a summary of what will be restored, replaces all local JsSandbox keys after
+a summary of what will be restored, replaces local JsSandbox data after
 confirmation and reloads the window. AI provider API keys live in the OS
-keychain and are not included. The archive is plain JSON and can contain
-sensitive local values (non-secret environment variables, `.npmrc` contents), so
-store it safely.
+keychain and are not included. Sensitive settings in an archive — the AI
+endpoint/model configuration, `npmPath`, `.npmrc` and the custom update feed —
+are skipped by default so an imported file cannot silently redirect saved keys
+or change executable/update settings; the import dialog offers an explicit
+opt-in toggle with a warning to restore them instead, otherwise this machine's
+current values are kept. The archive is plain JSON and can contain sensitive
+local values (non-secret environment variables, secret environment values as
+stored locally), so store it safely.
 
 ### Keyboard and accessibility
 - Modals, Command Palette and Quick Open trap keyboard focus, close on `Esc`
@@ -542,7 +549,7 @@ The prompt offers **Update now**, **Remind me later** and **Skip this version**:
   appears. A manual **Check for updates** still shows it.
 
 Publish the installer as a GitHub release asset named like
-`JsSandbox_3.0.0_x64-setup.exe`. JsSandbox detects the newest non-prerelease
+`JsSandbox_4.0.0_x64-setup.exe`. JsSandbox detects the newest non-prerelease
 release and selects the matching asset for the current platform. Checksums for
 GitHub releases are taken from the asset `digest` field (when the GitHub API
 provides it) or from a checksum asset named `<asset>.sha256`,
@@ -561,11 +568,11 @@ in **Settings → Advanced**. The feed is a small JSON file:
 
 ```json
 {
-  "version": "3.0.0",
-  "url": "https://example.com/jssandbox/JsSandbox_3.0.0_x64-setup.exe",
+  "version": "4.0.0",
+  "url": "https://example.com/jssandbox/JsSandbox_4.0.0_x64-setup.exe",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "notes": "What changed in this release.",
-  "publishedAt": "2026-12-04"
+  "publishedAt": "2026-12-26"
 }
 ```
 
@@ -675,12 +682,22 @@ without `allow-same-origin`). Its preview document uses a permissive CSP
 (`connect-src *`, `script-src` with `unsafe-eval`) intentionally for a browser
 playground, so browser snippets can make network requests and evaluate code
 inside the sandbox only. The Tauri renderer has no Node.js integration; core and
-plugin permissions are scoped in `src-tauri/capabilities`, and only the Rust
-commands registered in `src-tauri/src/lib.rs` are exposed. The main window CSP
+plugin permissions are scoped in `src-tauri/capabilities` (the renderer is only
+granted event listen/unlisten, the confirm dialog, and the explicit
+`allow-<command>` permissions generated from the app manifest in
+`src-tauri/build.rs` for the Rust commands registered in
+`src-tauri/src/lib.rs`). On Windows, the vendored `wry` patch
+(`src-tauri/vendor/wry/PATCH.md`) guards main-frame-only document-created
+scripts and the IPC bridge with `window.top === window`, so sandboxed preview
+iframes receive no Tauri bootstrap globals; `npm run check -- preview-isolation`
+asserts `__TAURI_INTERNALS__`, `ipc` and `isTauri` are absent and proves the
+frame cannot reach file-writing commands. The main window CSP
 is enforced by Tauri from `src-tauri/tauri.conf.json` (`app.security.csp` and
-`devCsp`), with a matching narrow policy in the `src/renderer/index.html` meta
-tag for Vite development; `connect-src` is limited to the app itself and Tauri
-IPC (plus the local Vite HMR socket in development). The browser-preview
+`devCsp`), and the production HTML meta tag is rewritten by the Vite build to
+the same policy (the source tag keeps the relaxations needed for Vite HMR);
+`connect-src` is limited to the app itself and Tauri IPC (plus the local Vite
+HMR socket in development). Devtools and the local Vite dev-server navigation
+allowance exist only in debug builds. The browser-preview
 `webview.html` response keeps its separate permissive sandbox policy. Installer
 downloads require HTTPS and a published SHA-256 checksum before JsSandbox will
 run them. Build-time Node.js downloads are verified against nodejs.org's
@@ -707,6 +724,7 @@ src-tauri/
   src/         Rust backend: commands, runner, packages, AI, updates, secrets
   resources/   Generated Node.js engine and type resources
   capabilities/ Tauri permission configuration
+  vendor/wry/  Patched wry 0.58.2 (main-frame-only WebView2 script guard)
 scripts/       Playwright/Tauri smoke tests, engine and Node.js preparation
 ```
 
@@ -737,8 +755,10 @@ environment profiles, Markdown copy, `.jssandbox` snapshot restore, full backup
 export/import, focus trap and tab keyboard navigation), the Growth wave
 (`npm run check -- growth-wave`: offline chip/guarantees, high contrast/reduced
 motion, guided tour, embed preview, privacy guard/payload preview, Explain run,
-Fix with AI + verification, dirty/autosave/external file changes) and the
-packaged app. On Windows they drive the
+Fix with AI + verification, dirty/autosave/external file changes), preview
+isolation (`npm run check -- preview-isolation`: the sandboxed preview iframe
+cannot reach a Tauri command or the parent runtime) and the packaged app. On
+Windows they drive the
 real Tauri window through the WebView2 debugging protocol; Linux and macOS are
 not covered by these checks. They expect a built debug/release executable and
 the generated engine/Node resources, so run `npm run bootstrap` and
@@ -748,10 +768,20 @@ see the available names, `npm run check -- <name...>` to run selected checks,
 for the `check-packaged-*` scripts against the release build. `smoke` remains
 a separate command.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, JavaScript and Rust
-unit tests, compiler instrumentation checks, `cargo fmt --check` and
-`cargo clippy -- -D warnings` on Linux, plus a Windows debug build and smoke
-test. The E2E check runner is not yet part of CI.
+GitHub Actions (`.github/workflows/ci.yml`, actions pinned by commit SHA) runs
+typecheck, Prettier `format:check`, JavaScript and Rust unit tests, compiler
+instrumentation checks, `cargo fmt --check` and `cargo clippy -- -D warnings` on
+Linux, a dependency audit job (`npm audit --audit-level=high` and `cargo audit`,
+whose explicit allowlist for unmaintained-crate warnings lives in
+`.cargo/audit.toml`), a macOS typecheck/format/test job, plus a Windows debug
+build, smoke test and a core subset of the Windows E2E checks (`browser`,
+`editor`, `features`, `menu-actions`, `parity`, `persistence`,
+`preview-isolation`, `proof-wave`, `growth-wave`, `settings-behavior`,
+`settings-parity`, `themes`). The packaged/release E2E checks remain a manual
+runner. `npm run sbom` generates CycloneDX npm + Cargo metadata
+files under `sbom/`, and `.github/workflows/release.yml` builds installers,
+SBOMs and `SHA256SUMS` for version tags. Signing, notarization, SBOM, and
+platform-validation steps are documented in [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ## Migrating from 2.x
 
@@ -843,6 +873,23 @@ test. The E2E check runner is not yet part of CI.
   explicit. The native open/save commands reject files larger than 5 MB.
   Project Mode/folder trees, create/rename/delete and drag-and-drop remain
   future work.
+- Console output is capped per run (5,000 entries or about 2,000,000 characters
+  in the Rust runner and browser preview, plus matching caps in the renderer)
+  and coalesced into short UI batches; reaching a limit adds a single
+  truncation warning instead of freezing the window. A run that is cancelled,
+  times out or reaches its idle limit also terminates any child processes it
+  started in its process group/job.
+- Environment variables supplied to snippets block `JSSANDBOX_*` internal names
+  and Node/loader/TLS override variables (`NODE_OPTIONS`, `NODE_PATH`,
+  `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `LD_PRELOAD`,
+  `LD_LIBRARY_PATH`, `LD_AUDIT`, `DYLD_*`, `SSL_CERT_*`, CA bundle overrides and
+  git TLS overrides) case-insensitively; ordinary variables such as `PATH` and
+  proxy settings pass through.
+- File saves are written atomically through a temporary sibling file and the
+  5 MB limit is measured in UTF-8 bytes. The local `secrets.json` fallback is
+  created with owner-only permissions on Unix and a corrupt file is reported
+  instead of being silently overwritten. The transient run cache lives in the
+  per-user app cache directory, not a shared temp path.
 - Embed snippets are self-contained sandboxed `<iframe srcdoc>` documents. They
   require a host page or Markdown renderer that allows sandboxed iframes/raw
   HTML, are read-only snapshots of compiled browser code, and include no Node

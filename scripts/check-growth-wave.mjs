@@ -179,7 +179,10 @@ try {
   await page.locator('button[title="AI assistant"]').click()
   await page.waitForSelector('.assistant-drawer')
   await page.waitForSelector('.assistant-offline-note')
-  assert.match(await page.locator('.assistant-offline-note').innerText(), /Offline: cloud AI providers/)
+  assert.match(
+    await page.locator('.assistant-offline-note').innerText(),
+    /Offline: cloud AI providers/
+  )
   await page.locator('button[title="Close assistant"]').click()
   await page.waitForTimeout(200)
   await page.locator('button[title="Settings"]').click()
@@ -203,7 +206,10 @@ try {
   // ------------------------------------------------------------------ UX-05 high contrast and reduced motion
   await page.locator('button[title="Settings"]').click()
   await page.waitForSelector('.modal-settings')
-  await page.locator('.modal-settings .settings-nav-item').filter({ hasText: 'Theme, font and bars' }).click()
+  await page
+    .locator('.modal-settings .settings-nav-item')
+    .filter({ hasText: 'Theme, font and bars' })
+    .click()
   await page.waitForSelector('.modal-settings')
   await page.getByRole('switch', { name: 'High contrast' }).click()
   await page.getByRole('switch', { name: 'Reduce motion' }).click()
@@ -297,9 +303,9 @@ try {
   )
   await page.locator('button[title="AI assistant"]').click()
   await page.waitForSelector('.assistant-drawer')
-  await page.locator('.assistant-input').fill(
-    'PRIVACY_MARKER please check sk-proj-abc1234567890abcdef1234567890'
-  )
+  await page
+    .locator('.assistant-input')
+    .fill('PRIVACY_MARKER please check sk-proj-abc1234567890abcdef1234567890')
   await page.locator('.assistant-composer-foot .primary-button').click()
   await page.waitForSelector('.modal-ai-payload')
   const payloadText = await page.locator('.ai-payload-json').inputValue()
@@ -324,13 +330,16 @@ try {
   await page.waitForTimeout(250)
 
   // ------------------------------------------------------------------ AI-02 explain this run
-  await setCode("const user = undefined\nconsole.log(user.name)\n")
+  await setCode('const user = undefined\nconsole.log(user.name)\n')
   await runAndWait()
   assert.match(await page.locator('.console-body').innerText(), /TypeError/)
   await page.locator('.console-explain-run').click()
   await page.waitForSelector('.assistant-message.assistant', { timeout: 10_000 })
   await page.waitForFunction(
-    () => document.querySelector('.assistant-message.assistant')?.textContent?.includes('Mock explanation'),
+    () =>
+      document
+        .querySelector('.assistant-message.assistant')
+        ?.textContent?.includes('Mock explanation'),
     null,
     { timeout: 10_000 }
   )
@@ -355,7 +364,10 @@ try {
   await page.getByRole('button', { name: 'Fix with AI' }).click()
   await page.waitForSelector('.assistant-diff', { timeout: 10_000 })
   await page.waitForFunction(
-    () => document.querySelector('.assistant-message.assistant')?.textContent?.includes('fixed snippet'),
+    () =>
+      document
+        .querySelector('.assistant-message.assistant')
+        ?.textContent?.includes('fixed snippet'),
     null,
     { timeout: 10_000 }
   )
@@ -419,7 +431,13 @@ try {
     null,
     { timeout: 8_000 }
   )
-  assert.match(await page.locator('.app-toast').innerText().catch(() => ''), /Reloaded|disk/)
+  assert.match(
+    await page
+      .locator('.app-toast')
+      .innerText()
+      .catch(() => ''),
+    /Reloaded|disk/
+  )
   assert.equal(await page.locator('.tab-dirty').count(), 0)
 
   // Local edit shows dirty state.
@@ -430,16 +448,17 @@ try {
   // Enabling auto-save writes the file back and clears dirty state.
   await page.locator('button[title="Settings"]').click()
   await page.waitForSelector('.modal-settings')
-  await page.locator('.modal-settings .settings-nav-item').filter({ hasText: 'Behavior and defaults' }).click()
+  await page
+    .locator('.modal-settings .settings-nav-item')
+    .filter({ hasText: 'Behavior and defaults' })
+    .click()
   await page.getByRole('switch', { name: 'Auto-save files' }).click()
   await closeModal('.modal-settings')
   await page.waitForTimeout(1_600)
   assert.equal(await readFile(filePath, 'utf8'), "console.log('local-edit-dirty')\n")
-  await page.waitForFunction(
-    () => document.querySelectorAll('.tab-dirty').length === 0,
-    null,
-    { timeout: 5_000 }
-  )
+  await page.waitForFunction(() => document.querySelectorAll('.tab-dirty').length === 0, null, {
+    timeout: 5_000
+  })
   const savedTabs = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('jssandbox:tabs.v2') || '{}')
   )

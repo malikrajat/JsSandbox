@@ -159,7 +159,7 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .browser_accelerator_keys(false)
         .zoom_hotkeys_enabled(false)
         .additional_browser_args("--disable-spell-checking")
-        .devtools(true)
+        .devtools(cfg!(debug_assertions))
         .disable_drag_drop_handler()
         .on_web_resource_request(|request, response| {
             if request.uri().path().trim_start_matches('/') == "webview.html" {
@@ -199,6 +199,7 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 {
                     return true;
                 }
+                #[cfg(debug_assertions)]
                 if url.scheme() == "http"
                     && url.host_str() == Some("127.0.0.1")
                     && url.port() == Some(5173)

@@ -42,8 +42,7 @@ function normalize(value: unknown): BenchBaseline | null {
     id: raw.id,
     label: raw.label.slice(0, 120),
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
-    runtime:
-      raw.runtime === 'browser' || raw.runtime === 'hybrid' ? raw.runtime : 'node',
+    runtime: raw.runtime === 'browser' || raw.runtime === 'hybrid' ? raw.runtime : 'node',
     appVersion: typeof raw.appVersion === 'string' ? raw.appVersion : 'unknown',
     nodeVersion: typeof raw.nodeVersion === 'string' ? raw.nodeVersion : 'unknown',
     platform: typeof raw.platform === 'string' ? raw.platform : 'unknown',

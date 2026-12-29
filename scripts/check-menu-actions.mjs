@@ -34,7 +34,10 @@ console.log('default cwd:', await page.locator('.status-cwd').innerText())
 
 await page.locator('.activity-button[title="NPM Packages (Ctrl+I)"]').click()
 await page.waitForSelector('.modal-settings')
-console.log('activity npm tab:', await page.locator('.settings-nav-item.is-active strong').innerText())
+console.log(
+  'activity npm tab:',
+  await page.locator('.settings-nav-item.is-active strong').innerText()
+)
 await closeSettings()
 
 await page.keyboard.press('Control+i')
@@ -98,7 +101,10 @@ console.log('active tabs after reload:', activeTab)
 await setCode('while (true) {}')
 await page.locator('.run-button').click()
 await page.waitForTimeout(4_000)
-console.log('loop protection off status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'loop protection off status:',
+  (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | ')
+)
 console.log('stop visible:', await page.locator('.stop-button').count())
 await page.locator('.stop-button').click()
 await page.waitForTimeout(800)

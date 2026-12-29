@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+screenshots/
+sbom/
+out/
+release/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+src-tauri/resources/
+src-tauri/permissions/
+package-lock.json
+skills-lock.json
+src-tauri/Cargo.lock
+ENTERPRISE_ENGINEERING_MASTER_PROMPT.md

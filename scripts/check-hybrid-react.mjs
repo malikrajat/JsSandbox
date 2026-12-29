@@ -23,6 +23,13 @@ await page.evaluate((value) => {
 await page.waitForTimeout(5_000)
 console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
 console.log('console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
-console.log('hybrid react:', await page.frameLocator('.preview-frame').locator('#react-hybrid').innerText().catch(() => '(missing)'))
+console.log(
+  'hybrid react:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#react-hybrid')
+    .innerText()
+    .catch(() => '(missing)')
+)
 await page.screenshot({ path: 'screenshots/hybrid-react.png' })
 await app.close()

@@ -51,7 +51,12 @@ function matchesLevel(entry: ConsoleEntry, filter: LevelFilter): boolean {
   if (filter === 'results') return entry.kind === 'result'
   if (filter === 'errors') return entry.kind === 'error'
   if (filter === 'warnings') return entry.kind === 'warn'
-  return entry.kind === 'log' || entry.kind === 'info' || entry.kind === 'debug' || entry.kind === 'trace'
+  return (
+    entry.kind === 'log' ||
+    entry.kind === 'info' ||
+    entry.kind === 'debug' ||
+    entry.kind === 'trace'
+  )
 }
 
 interface DisplayGroup {
@@ -115,7 +120,10 @@ export function ConsolePane({
   }, [entries.length])
 
   useEffect(() => {
-    if (explainedId !== null && !entries.some((entry) => entry.id === explainedId && entry.kind === 'error')) {
+    if (
+      explainedId !== null &&
+      !entries.some((entry) => entry.id === explainedId && entry.kind === 'error')
+    ) {
       setExplainedId(null)
     }
   }, [entries, explainedId])
@@ -123,15 +131,19 @@ export function ConsolePane({
   const handleScroll = () => {
     const element = scrollRef.current
     if (!element) return
-    stickToBottom.current =
-      element.scrollHeight - element.scrollTop - element.clientHeight < 64
+    stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64
   }
 
   const copyEntry = async (entry: ConsoleEntry) => {
     try {
-      await navigator.clipboard.writeText(entry.title ? `${entry.title}\n${entry.text}` : entry.text)
+      await navigator.clipboard.writeText(
+        entry.title ? `${entry.title}\n${entry.text}` : entry.text
+      )
       setCopiedId(entry.id)
-      window.setTimeout(() => setCopiedId((current) => (current === entry.id ? null : current)), 1200)
+      window.setTimeout(
+        () => setCopiedId((current) => (current === entry.id ? null : current)),
+        1200
+      )
     } catch {
       // Clipboard access can be denied; there is nothing useful to show.
     }
@@ -400,13 +412,7 @@ export function ConsolePane({
 
       {view === 'tests' || view === 'bench' ? (
         <div className="console-body lab-console-body">
-          <LabPanel
-            mode={view}
-            tests={tests}
-            benches={benches}
-            running={running}
-            {...lab}
-          />
+          <LabPanel mode={view} tests={tests} benches={benches} running={running} {...lab} />
         </div>
       ) : (
         <div className="console-body" ref={scrollRef} onScroll={handleScroll}>
@@ -471,12 +477,8 @@ export function ConsolePane({
             </>
           ) : (
             <div className="console-empty">
-              <div className="console-empty-icon">
-                {running ? <SparkIcon /> : <TerminalIcon />}
-              </div>
-              <h2>
-                {running ? `Running in ${RUNTIME_LABELS[runtime]}…` : 'Output appears here'}
-              </h2>
+              <div className="console-empty-icon">{running ? <SparkIcon /> : <TerminalIcon />}</div>
+              <h2>{running ? `Running in ${RUNTIME_LABELS[runtime]}…` : 'Output appears here'}</h2>
               <p>
                 {running
                   ? 'Results stream in as soon as your code produces them.'

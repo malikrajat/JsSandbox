@@ -50,7 +50,10 @@ function printList() {
 }
 
 function resolveCheck(token) {
-  const normalized = token.trim().replace(/^check-/, '').replace(/\.mjs$/, '')
+  const normalized = token
+    .trim()
+    .replace(/^check-/, '')
+    .replace(/\.mjs$/, '')
   const candidate = `check-${normalized}.mjs`
   if (!allChecks.includes(candidate)) {
     console.error(`Unknown check: ${token}`)
@@ -116,7 +119,12 @@ if (needsRelease && !existsSync(releaseExecutable) && !hasExecutableOverride) {
   console.error('Run "npm run build" first.')
   process.exit(1)
 }
-if (needsApp && !existsSync(debugExecutable) && !existsSync(releaseExecutable) && !hasExecutableOverride) {
+if (
+  needsApp &&
+  !existsSync(debugExecutable) &&
+  !existsSync(releaseExecutable) &&
+  !hasExecutableOverride
+) {
   console.error('E2E checks need a built app executable. Run "npm run build:debug" first.')
   process.exit(1)
 }

@@ -47,13 +47,19 @@ await page.waitForTimeout(3_000)
 console.log('\n--- after reload ---')
 console.log('tabs:', await page.locator('.tab-name').allInnerTexts())
 console.log('active:', await page.locator('.tab.is-active .tab-name').innerText())
-console.log('editor:', await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
+console.log(
+  'editor:',
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
 console.log('console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
 
 await page.locator('.tab', { hasText: 'Snippet 2' }).click()
 await page.waitForTimeout(3_000)
 console.log('\n--- switched to tab 2 ---')
-console.log('editor:', await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
+console.log(
+  'editor:',
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
 console.log('console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
 
 await page.locator('.tab', { hasText: 'Renamed tab' }).hover()

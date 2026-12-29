@@ -16,18 +16,24 @@ function isRuntime(value: unknown): value is SnapshotRecord['runtime'] {
 function normalize(value: unknown): SnapshotRecord | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Record<string, unknown>
-  if (typeof raw.id !== 'string' || typeof raw.tabId !== 'string' || typeof raw.output !== 'string') {
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.tabId !== 'string' ||
+    typeof raw.output !== 'string'
+  ) {
     return null
   }
   return {
     id: raw.id,
     tabId: raw.tabId,
-    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Snapshot',
+    name:
+      typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Snapshot',
     code: typeof raw.code === 'string' ? raw.code : '',
     language: isLanguage(raw.language) ? raw.language : 'javascript',
     runtime: isRuntime(raw.runtime) ? raw.runtime : 'node',
     status: raw.status === 'error' ? 'error' : 'success',
-    durationMs: typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs) ? raw.durationMs : 0,
+    durationMs:
+      typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs) ? raw.durationMs : 0,
     output: raw.output,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now()
@@ -70,9 +76,5 @@ export function useSnapshots() {
     setSnapshots((previous) => previous.filter((entry) => entry.id !== id))
   }, [])
 
-  const removeByTab = useCallback((tabId: string) => {
-    setSnapshots((previous) => previous.filter((entry) => entry.tabId !== tabId))
-  }, [])
-
-  return useMemo(() => ({ snapshots, save, remove, removeByTab }), [snapshots, save, remove, removeByTab])
+  return useMemo(() => ({ snapshots, save, remove }), [snapshots, save, remove])
 }

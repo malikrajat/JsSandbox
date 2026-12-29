@@ -40,8 +40,14 @@ await page.getByRole('switch', { name: 'Single Quotes', exact: true }).click()
 await closeSettings()
 await setCode('const obj={a:1,b:"two"}\nobj')
 await page.waitForTimeout(5_000)
-console.log('formatted:', await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
-console.log('format console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'formatted:',
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
+console.log(
+  'format console:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 await page.screenshot({ path: 'screenshots/parity-format.png' })
 
 await openSettings('Editor')
@@ -49,7 +55,13 @@ await page.getByRole('switch', { name: 'Vim Keys', exact: true }).click()
 await closeSettings()
 await page.waitForTimeout(1_500)
 console.log('vim status visible:', await page.locator('.vim-status:not(.is-hidden)').count())
-console.log('vim status:', await page.locator('.vim-status').innerText().catch(() => ''))
+console.log(
+  'vim status:',
+  await page
+    .locator('.vim-status')
+    .innerText()
+    .catch(() => '')
+)
 await page.screenshot({ path: 'screenshots/parity-vim.png' })
 await openSettings('Editor')
 await page.getByRole('switch', { name: 'Vim Keys', exact: true }).click()
@@ -79,8 +91,14 @@ await page.getByRole('switch', { name: 'Status Bar', exact: true }).click()
 await closeSettings()
 
 await openSettings('General')
-await page.locator('.field', { hasText: 'Default Runtime Environment' }).locator('select').selectOption('hybrid')
-await page.locator('.field', { hasText: 'Default Language' }).locator('select').selectOption('typescript')
+await page
+  .locator('.field', { hasText: 'Default Runtime Environment' })
+  .locator('select')
+  .selectOption('hybrid')
+await page
+  .locator('.field', { hasText: 'Default Language' })
+  .locator('select')
+  .selectOption('typescript')
 await closeSettings()
 await page.keyboard.press('Control+T')
 await page.waitForTimeout(1_000)
@@ -94,7 +112,10 @@ await closeSettings()
 await setCode('undefined')
 await page.locator('.run-button').click()
 await page.waitForTimeout(3_000)
-console.log('\nshow undefined:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  '\nshow undefined:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 
 await openSettings('General')
 await page.getByRole('switch', { name: 'Auto Log', exact: true }).click()
@@ -102,7 +123,10 @@ await closeSettings()
 await setCode('42')
 await page.locator('.run-button').click()
 await page.waitForTimeout(3_000)
-console.log('auto log off:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
+console.log(
+  'auto log off:',
+  (await page.locator('.console-body').innerText()).replace(/\n/g, ' | ')
+)
 console.log('result entries:', await page.locator('.entry-result').count())
 await openSettings('General')
 await page.getByRole('switch', { name: 'Auto Log', exact: true }).click()

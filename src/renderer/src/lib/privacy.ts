@@ -57,7 +57,8 @@ const SECRET_RULES: SecretRule[] = [
   },
   {
     label: 'Credential assignment',
-    pattern: /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b(\s*[:=]\s*)(['"])([^'"\s]{4,})\3/gi,
+    pattern:
+      /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)\b(\s*[:=]\s*)(['"])([^'"\s]{4,})\3/gi,
     replacement: (_match, groups) => `${groups[0]}${groups[1]}${groups[2]}${REDACTED}${groups[2]}`
   }
 ]

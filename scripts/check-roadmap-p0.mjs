@@ -60,7 +60,9 @@ assert.match(consoleText, /token=\[REDACTED\]/)
 assert.equal(consoleText.includes('super-secret-value'), false)
 assert.match(consoleText, /5/)
 
-const storedRuns = await page.evaluate(() => JSON.parse(localStorage.getItem('jssandbox:runs.v1') || '[]'))
+const storedRuns = await page.evaluate(() =>
+  JSON.parse(localStorage.getItem('jssandbox:runs.v1') || '[]')
+)
 assert.ok(storedRuns.length >= 1, 'a run should be recorded')
 assert.equal(JSON.stringify(storedRuns).includes('super-secret-value'), false)
 
@@ -94,8 +96,13 @@ assert.match(
   /token=/
 )
 await page.getByRole('button', { name: 'Pin', exact: true }).click()
-const pinnedRuns = await page.evaluate(() => JSON.parse(localStorage.getItem('jssandbox:runs.v1') || '[]'))
-assert.ok(pinnedRuns.some((run) => run.pinned === true), 'pin should persist')
+const pinnedRuns = await page.evaluate(() =>
+  JSON.parse(localStorage.getItem('jssandbox:runs.v1') || '[]')
+)
+assert.ok(
+  pinnedRuns.some((run) => run.pinned === true),
+  'pin should persist'
+)
 await page.getByRole('tab', { name: 'Run diff' }).click()
 assert.ok((await page.locator('.diff-column').count()) >= 2)
 await page.locator('.modal-runs .modal-head .icon-button').click()

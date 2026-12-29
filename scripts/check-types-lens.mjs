@@ -14,7 +14,12 @@ const install = spawnSync(
   ['install', 'zod', '--no-audit', '--no-fund'],
   { cwd: workspace, encoding: 'utf8', shell: process.platform === 'win32' }
 )
-console.log('zod install:', install.status, install.stdout?.slice(-200), install.stderr?.slice(-200))
+console.log(
+  'zod install:',
+  install.status,
+  install.stdout?.slice(-200),
+  install.stderr?.slice(-200)
+)
 
 const code = `import { z } from 'zod'
 

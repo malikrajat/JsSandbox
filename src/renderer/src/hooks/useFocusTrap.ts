@@ -25,8 +25,7 @@ export function useFocusTrap<T extends HTMLElement>(
     if (!active) return
     const container = containerRef.current
     if (!container) return
-    const previous =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
     const focusable = () =>
       Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(

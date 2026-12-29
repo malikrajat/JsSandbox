@@ -106,7 +106,8 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
       id: 'assignment-to-constant',
       title: 'Assignment to constant variable',
       summary: 'Code tried to give a new value to a variable declared with const.',
-      cause: 'const bindings cannot be reassigned, and const objects/arrays are still mutable internally. This often comes from a loop counter, accumulator, or swapped variable declared as const.',
+      cause:
+        'const bindings cannot be reassigned, and const objects/arrays are still mutable internally. This often comes from a loop counter, accumulator, or swapped variable declared as const.',
       fixes: [
         'Use let for variables that change after initialization.',
         'For objects or arrays, mutate a property/item or copy into a new value instead of reassigning.',
@@ -126,8 +127,10 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     return {
       id: 'stack-overflow',
       title: 'Maximum call stack size exceeded',
-      summary: 'A function kept calling itself (directly or indirectly) until the call stack ran out of room.',
-      cause: 'A recursive function is missing a base case, the base case never becomes true, or a function calls itself by accident.',
+      summary:
+        'A function kept calling itself (directly or indirectly) until the call stack ran out of room.',
+      cause:
+        'A recursive function is missing a base case, the base case never becomes true, or a function calls itself by accident.',
       fixes: [
         'Add or fix the base case so recursion always moves toward it.',
         'Make sure each recursive call changes the argument.',
@@ -143,12 +146,16 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     }
   }
 
-  if (/JSON\.parse|Unexpected end of JSON input|Unexpected token .* in JSON/i.test(text) || /Unexpected token .*JSON/i.test(text)) {
+  if (
+    /JSON\.parse|Unexpected end of JSON input|Unexpected token .* in JSON/i.test(text) ||
+    /Unexpected token .*JSON/i.test(text)
+  ) {
     return {
       id: 'json-parse',
       title: 'Invalid JSON',
       summary: 'JSON.parse or a JSON response could not be parsed.',
-      cause: 'The input is empty, truncated, uses single quotes/trailing commas, or the server returned HTML or plain text instead of JSON.',
+      cause:
+        'The input is empty, truncated, uses single quotes/trailing commas, or the server returned HTML or plain text instead of JSON.',
       fixes: [
         'Log the raw response text and check response.ok before calling response.json().',
         'Validate the text with JSON.parse inside try/catch and handle malformed data.',
@@ -164,12 +171,17 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     }
   }
 
-  if (/Unexpected token|SyntaxError|Invalid or unexpected token|Unexpected identifier|Unexpected end of input/i.test(text)) {
+  if (
+    /Unexpected token|SyntaxError|Invalid or unexpected token|Unexpected identifier|Unexpected end of input/i.test(
+      text
+    )
+  ) {
     return {
       id: 'syntax-error',
       title: 'Syntax error',
       summary: 'JavaScript could not parse a line before running it.',
-      cause: 'A bracket, quote, parenthesis, or keyword is missing or misplaced. Import statements and top-level await only work in supported module contexts.',
+      cause:
+        'A bracket, quote, parenthesis, or keyword is missing or misplaced. Import statements and top-level await only work in supported module contexts.',
       fixes: [
         'Check the reported line and the line just before it for mismatched (), {}, or quotes.',
         'Look for a missing comma or arrow-function body around the caret.',
@@ -189,8 +201,10 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     return {
       id: 'module-not-found',
       title: 'Module could not be resolved',
-      summary: 'An import or require() points at a package or file that is not available in this workspace.',
-      cause: 'The package is not installed, the relative path is wrong, or the module is a Node.js built-in being used in the Browser runtime.',
+      summary:
+        'An import or require() points at a package or file that is not available in this workspace.',
+      cause:
+        'The package is not installed, the relative path is wrong, or the module is a Node.js built-in being used in the Browser runtime.',
       fixes: [
         'Install the package in the current working directory (NPM panel or terminal).',
         'Check the import path, extension, and package name spelling.',
@@ -212,7 +226,8 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
       id: 'dom-missing',
       title: `${api} is not available in this runtime`,
       summary: `The snippet uses the browser API '${api}', but it is running in ${options.runtime === 'node' || !options.runtime ? 'Node.js' : options.runtime} where that global does not exist.`,
-      cause: 'Node.js has no DOM. Browser APIs only exist in the Browser runtime, or in Hybrid where a DOM is emulated.',
+      cause:
+        'Node.js has no DOM. Browser APIs only exist in the Browser runtime, or in Hybrid where a DOM is emulated.',
       fixes: [
         'Switch the runtime to Browser or Browser & Node.js.',
         'If the code must run in both places, guard browser access with typeof document !== "undefined".'
@@ -227,13 +242,18 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     }
   }
 
-  if (/process is not defined|require is not defined|__dirname is not defined|Buffer is not defined/i.test(text)) {
+  if (
+    /process is not defined|require is not defined|__dirname is not defined|Buffer is not defined/i.test(
+      text
+    )
+  ) {
     const api = text.match(/(process|require|__dirname|Buffer) is not defined/)?.[1] ?? 'Node API'
     return {
       id: 'node-missing',
       title: `${api} is not available in the Browser runtime`,
       summary: `The snippet uses the Node.js API '${api}', which the Browser sandbox does not provide.`,
-      cause: 'Browser snippets run inside a sandboxed iframe without Node.js built-ins. process.env is only a small shim for environment variables.',
+      cause:
+        'Browser snippets run inside a sandboxed iframe without Node.js built-ins. process.env is only a small shim for environment variables.',
       fixes: [
         'Switch the runtime to Node.js or Browser & Node.js.',
         'Replace require() with an ES import, or guard Node-only code.'
@@ -250,7 +270,8 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
       id: 'not-a-function',
       title: `${notFunction[1]} is not a function`,
       summary: `Code tried to call ${notFunction[1]}, but its value is not callable.`,
-      cause: 'The name may be misspelled, a default import may need to be a named import, the value may still be undefined, or a method may not exist on that type.',
+      cause:
+        'The name may be misspelled, a default import may need to be a named import, the value may still be undefined, or a method may not exist on that type.',
       fixes: [
         'Log the value and typeof before calling it.',
         'Check that the imported package exports it as a named or default export.',
@@ -267,7 +288,8 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
       id: 'not-iterable',
       title: 'Value is not iterable',
       summary: 'A spread, for...of, or destructuring pattern expected an iterable value.',
-      cause: 'Plain objects, numbers, and null/undefined cannot be iterated directly. Object spread is allowed, but Array destructuring or for...of requires an array, string, Map, Set or similar.',
+      cause:
+        'Plain objects, numbers, and null/undefined cannot be iterated directly. Object spread is allowed, but Array destructuring or for...of requires an array, string, Map, Set or similar.',
       fixes: [
         'Use Object.entries/Object.keys/Object.values to iterate an object.',
         'Use array destructuring for arrays and object destructuring for objects.',
@@ -288,7 +310,8 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
       id: 'network-error',
       title: 'Network request failed',
       summary: 'fetch() could not complete the request.',
-      cause: 'The URL may be unreachable, offline, blocked by CORS (in Browser), or the server may have refused the connection.',
+      cause:
+        'The URL may be unreachable, offline, blocked by CORS (in Browser), or the server may have refused the connection.',
       fixes: [
         'Check the URL and test it in a browser or with curl.',
         'For Browser calls, confirm the server allows CORS from an opaque/null origin or switch to Node.js.',
@@ -304,8 +327,10 @@ export function explainError(rawText: string, options: ExplainErrorOptions = {})
     return {
       id: 'not-a-constructor',
       title: 'Value is not a constructor',
-      summary: 'The new keyword was used with something that is not a class or constructor function.',
-      cause: 'The import may be a factory function or a namespace object, or the name may refer to undefined because of a wrong import shape.',
+      summary:
+        'The new keyword was used with something that is not a class or constructor function.',
+      cause:
+        'The import may be a factory function or a namespace object, or the name may refer to undefined because of a wrong import shape.',
       fixes: [
         'Check the package documentation for default vs named exports.',
         'Call factory functions without new.',

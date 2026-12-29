@@ -38,8 +38,22 @@ await page.evaluate((value) => {
 await page.waitForTimeout(6_000)
 console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
 console.log('console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
-console.log('hybrid preview:', await page.frameLocator('.preview-frame').locator('#packaged-hybrid').innerText().catch(() => '(missing)'))
-console.log('hybrid version:', await page.frameLocator('.preview-frame').locator('#version').innerText().catch(() => '(missing)'))
+console.log(
+  'hybrid preview:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#packaged-hybrid')
+    .innerText()
+    .catch(() => '(missing)')
+)
+console.log(
+  'hybrid version:',
+  await page
+    .frameLocator('.preview-frame')
+    .locator('#version')
+    .innerText()
+    .catch(() => '(missing)')
+)
 await page.screenshot({ path: 'screenshots/packaged-hybrid.png' })
 
 await page.keyboard.press('Control+,')
@@ -54,11 +68,17 @@ await page.screenshot({ path: 'screenshots/packaged-appearance.png' })
 await page.locator('.modal-settings .modal-head .icon-button').click()
 await page.waitForTimeout(300)
 await page.evaluate(() => {
-  window.__jssandboxMonaco.editor.getEditors()[0].getModel().setValue('const obj={a:1,b:"two"}\nobj')
+  window.__jssandboxMonaco.editor
+    .getEditors()[0]
+    .getModel()
+    .setValue('const obj={a:1,b:"two"}\nobj')
 })
 await page.locator('.run-button').click()
 await page.waitForTimeout(3_500)
-console.log('formatted packaged:', await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue()))
+console.log(
+  'formatted packaged:',
+  await page.evaluate(() => window.__jssandboxMonaco.editor.getEditors()[0].getModel().getValue())
+)
 
 console.log('errors:', errors)
 await app.close()

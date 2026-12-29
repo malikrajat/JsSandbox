@@ -24,13 +24,19 @@ await page.evaluate((value) => {
   window.__jssandboxMonaco.editor.getEditors()[0].getModel().setValue(value)
 }, code)
 await page.waitForTimeout(3_500)
-console.log('types chip:', await page.locator('.types-chip').count(), await page.locator('.types-chip').allInnerTexts())
+console.log(
+  'types chip:',
+  await page.locator('.types-chip').count(),
+  await page.locator('.types-chip').allInnerTexts()
+)
 console.log(
   'markers:',
   await page.evaluate(() =>
-    window.__jssandboxMonaco.editor
-      .getModelMarkers({ owner: 'typescript' })
-      .map((marker) => ({ code: marker.code, message: marker.message, line: marker.startLineNumber }))
+    window.__jssandboxMonaco.editor.getModelMarkers({ owner: 'typescript' }).map((marker) => ({
+      code: marker.code,
+      message: marker.message,
+      line: marker.startLineNumber
+    }))
   )
 )
 console.log(

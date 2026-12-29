@@ -24,7 +24,10 @@ console.log('glyph:', await page.locator('.jssandbox-glyph-error').count())
 await page.locator('.jssandbox-inline-error').first().hover()
 await page.waitForTimeout(700)
 const hovers = await page.locator('.monaco-hover').allInnerTexts()
-console.log('hover:', hovers.map((text) => text.replace(/\n/g, ' | ')))
+console.log(
+  'hover:',
+  hovers.map((text) => text.replace(/\n/g, ' | '))
+)
 await page.keyboard.press('Escape')
 
 await page.locator('button[title="Settings"]').click()

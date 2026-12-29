@@ -164,23 +164,40 @@ fn extract_specifiers(code: &str) -> Vec<String> {
     found
 }
 
+fn is_valid_package_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '~' | '-')
+        })
+}
+
 fn package_name_from_specifier(specifier: &str) -> Option<String> {
     if specifier.is_empty() || specifier.starts_with('.') || specifier.starts_with('/') {
         return None;
     }
-    if specifier.contains(':') {
+    if specifier.contains(':') || specifier.contains('\\') || specifier.contains('\0') {
         return None;
     }
-    if specifier.starts_with('@') {
+    let name = if specifier.starts_with('@') {
         let parts = specifier.split('/').collect::<Vec<_>>();
-        if parts.len() >= 2 {
-            Some(format!("{}/{}", parts[0], parts[1]))
+        if parts.len() >= 2
+            && is_valid_package_segment(&parts[0][1..])
+            && is_valid_package_segment(parts[1])
+        {
+            format!("{}/{}", parts[0], parts[1])
         } else {
-            None
+            return None;
         }
     } else {
-        specifier.split('/').next().map(str::to_string)
-    }
+        let name = specifier.split('/').next()?;
+        if !is_valid_package_segment(name) {
+            return None;
+        }
+        name.to_string()
+    };
+    (name.len() <= 214).then_some(name)
 }
 
 fn subpath_from_specifier(specifier: &str) -> String {
@@ -297,34 +314,47 @@ fn export_target(package: &Value, subpath: &str) -> Option<String> {
 }
 
 fn resolve_types_entry(package_dir: &Path, subpath: &str) -> Option<PathBuf> {
-    let package = read_json(&package_dir.join("package.json"));
-    let mut candidates = Vec::new();
+    let root = normalize_path(package_dir);
+    let package = read_json(&root.join("package.json"));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push_candidate = |base: &Path, target: &str| {
+        let target_path = Path::new(target);
+        if target.is_empty() || target_path.is_absolute() {
+            return;
+        }
+        let candidate = normalize_path(&base.join(target_path));
+        if candidate.starts_with(&root) {
+            candidates.push(candidate);
+        }
+    };
 
     if !subpath.is_empty() {
+        if subpath.contains('\\') || subpath.contains('\0') {
+            return None;
+        }
         if let Some(package) = &package {
             if let Some(target) = export_target(package, subpath) {
-                candidates.push(package_dir.join(target));
+                push_candidate(&root, &target);
             }
         }
-        candidates.push(package_dir.join(subpath));
+        push_candidate(&root, subpath);
     } else {
         if let Some(package) = &package {
             if let Some(types) = package.get("types").and_then(Value::as_str) {
-                candidates.push(package_dir.join(types));
+                push_candidate(&root, types);
             }
             if let Some(types) = package.get("typings").and_then(Value::as_str) {
-                candidates.push(package_dir.join(types));
+                push_candidate(&root, types);
             }
             if let Some(target) = export_target(package, "") {
-                candidates.push(package_dir.join(target));
+                push_candidate(&root, &target);
             }
         }
-        candidates.push(package_dir.join("index"));
+        push_candidate(&root, "index");
     }
 
     candidates
         .into_iter()
-        .map(|candidate| normalize_path(&candidate))
         .find_map(|candidate| resolve_file_candidate(&candidate))
 }
 
@@ -496,14 +526,18 @@ fn file_references(content: &str) -> FileReferences {
     FileReferences { relative, packages }
 }
 
-fn resolve_relative_type(from_file: &Path, specifier: &str) -> Option<PathBuf> {
-    let base = normalize_path(
+fn resolve_relative_type(package_dir: &Path, from_file: &Path, specifier: &str) -> Option<PathBuf> {
+    let root = normalize_path(package_dir);
+    let base = normalize_path(&normalize_path(
         &from_file
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join(specifier),
-    );
-    resolve_file_candidate(&base)
+    ));
+    if !base.starts_with(&root) {
+        return None;
+    }
+    resolve_file_candidate(&base).filter(|candidate| candidate.starts_with(&root))
 }
 
 fn add_type_file(
@@ -514,6 +548,10 @@ fn add_type_file(
 ) {
     if context.files.len() >= MAX_FILES || context.bytes >= MAX_BYTES {
         context.truncated = true;
+        return;
+    }
+    let package_root = normalize_path(&package.dir);
+    if !normalize_path(absolute_path).starts_with(&package_root) {
         return;
     }
     if context.visited_files.contains(absolute_path) {
@@ -547,7 +585,7 @@ fn add_type_file(
 
     let references = file_references(&content);
     for relative in references.relative {
-        if let Some(resolved) = resolve_relative_type(absolute_path, &relative) {
+        if let Some(resolved) = resolve_relative_type(&package.dir, absolute_path, &relative) {
             add_type_file(context, package, &resolved, depth + 1);
         }
     }
@@ -642,11 +680,81 @@ pub fn load(request: &TypeRequest, fallback_roots: &[PathBuf]) -> TypeBundle {
 #[cfg(test)]
 mod tests {
     use super::{
-        export_target, extract_specifiers, locate_package_types, package_name_from_specifier,
+        export_target, extract_specifiers, load, locate_package_types, package_name_from_specifier,
         resolve_types_entry, subpath_from_specifier, types_package_name,
     };
+    use crate::models::TypeRequest;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn rejects_package_names_and_targets_that_escape_the_package_root() {
+        assert_eq!(package_name_from_specifier("foo\\..\\bar"), None);
+        assert_eq!(package_name_from_specifier("../foo"), None);
+        assert_eq!(package_name_from_specifier("@scope/../x"), None);
+        assert_eq!(package_name_from_specifier("foo\nbar"), None);
+        assert_eq!(
+            package_name_from_specifier("zod/v3"),
+            Some("zod".to_string())
+        );
+        assert_eq!(
+            package_name_from_specifier("@scope/pkg/sub"),
+            Some("@scope/pkg".to_string())
+        );
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join("secret.d.ts"), "declare const leaked: string;\n").unwrap();
+        let package_dir = root.join("pkg");
+        fs::create_dir_all(&package_dir).unwrap();
+        fs::write(
+            package_dir.join("package.json"),
+            r#"{"name":"pkg","types":"../secret.d.ts","exports":{".":{"types":"../secret.d.ts"},"./escape":{"types":"../../secret.d.ts"}}}"#,
+        )
+        .unwrap();
+        assert!(resolve_types_entry(&package_dir, "").is_none());
+        assert!(resolve_types_entry(&package_dir, "escape").is_none());
+        assert!(resolve_types_entry(&package_dir, "../../secret").is_none());
+        assert!(resolve_types_entry(&package_dir, "..\\..\\secret").is_none());
+    }
+
+    #[test]
+    fn load_does_not_follow_declaration_references_outside_the_package() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(
+            root.join("secret.d.ts"),
+            "declare const leaked: string; // TOP_SECRET\n",
+        )
+        .unwrap();
+        let modules = root.join("node_modules");
+        let package_dir = modules.join("pkg");
+        fs::create_dir_all(&package_dir).unwrap();
+        fs::write(
+            package_dir.join("package.json"),
+            r#"{"name":"pkg","version":"1.0.0","types":"./index.d.ts"}"#,
+        )
+        .unwrap();
+        fs::write(
+            package_dir.join("index.d.ts"),
+            "/// <reference path=\"../../secret.d.ts\" />\nexport declare const ok: number;\n",
+        )
+        .unwrap();
+
+        let request = TypeRequest {
+            cwd: root.to_string_lossy().to_string(),
+            code: "import { ok } from 'pkg'\nimport 'pkg/../../secret'".to_string(),
+        };
+        let bundle = load(&request, &[]);
+        assert!(bundle
+            .files
+            .iter()
+            .any(|file| file.content.contains("export declare const ok")));
+        assert!(!bundle
+            .files
+            .iter()
+            .any(|file| file.content.contains("TOP_SECRET") || file.path.contains("secret")));
+    }
 
     #[test]
     fn extracts_unique_import_and_require_specifiers() {

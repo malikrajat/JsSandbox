@@ -277,7 +277,11 @@ export const AI_PROVIDERS: AiProviderPreset[] = [
     protocol: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
     model: 'openai/gpt-4o-mini',
-    suggestions: ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-2.0-flash-001'],
+    suggestions: [
+      'openai/gpt-4o-mini',
+      'anthropic/claude-3.5-sonnet',
+      'google/gemini-2.0-flash-001'
+    ],
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     note: 'One key for many cloud models and providers.'
@@ -850,7 +854,7 @@ export const THEMES: Array<{
   },
   {
     id: 'synthwave-84',
-    label: 'SynthWave \'84',
+    label: "SynthWave '84",
     description: 'Retro neon synthwave',
     swatches: ['#262335', '#f92aad', '#ff8b39', '#36f9f6', '#ffffff']
   },
@@ -965,8 +969,7 @@ export const DEFAULT_SETTINGS: EditorSettings = {
   lineNumbers: true,
   tabSize: 2,
   fontSize: 13.5,
-  fontFamily:
-    '"Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace',
+  fontFamily: '"Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace',
 
   autoFormat: false,
   printWidth: 80,

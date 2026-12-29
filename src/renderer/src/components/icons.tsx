@@ -84,20 +84,48 @@ export function LogoMark(props: IconProps) {
   return (
     <svg viewBox="0 0 512 512" width="30" height="30" fill="none" {...props}>
       <defs>
-        <linearGradient id={backgroundId} x1="86" y1="24" x2="430" y2="492" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={backgroundId}
+          x1="86"
+          y1="24"
+          x2="430"
+          y2="492"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#57b6ff" />
           <stop offset="0.48" stopColor="#1e90ff" />
           <stop offset="1" stopColor="#0755c4" />
         </linearGradient>
-        <linearGradient id={windowId} x1="256" y1="118" x2="256" y2="394" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={windowId}
+          x1="256"
+          y1="118"
+          x2="256"
+          y2="394"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#0d2138" />
           <stop offset="1" stopColor="#06101f" />
         </linearGradient>
-        <linearGradient id={glossId} x1="256" y1="18" x2="256" y2="270" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={glossId}
+          x1="256"
+          y1="18"
+          x2="256"
+          y2="270"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#ffffff" stopOpacity="0.28" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id={jsId} x1="188" y1="214" x2="332" y2="356" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={jsId}
+          x1="188"
+          y1="214"
+          x2="332"
+          y2="356"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#fff36b" />
           <stop offset="1" stopColor="#f7df1e" />
         </linearGradient>

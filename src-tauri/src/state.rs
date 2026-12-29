@@ -32,6 +32,17 @@ pub struct AppState {
     pub runner: RunnerState,
     pub packages: PackageState,
     pub http: reqwest::Client,
+    pub ai_http: reqwest::Client,
+}
+
+/// AI provider requests carry credentials in custom headers (for example
+/// Anthropic's `x-api-key`), which reqwest does not strip on cross-host
+/// redirects. The AI client therefore never follows redirects.
+pub(crate) fn build_ai_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 fn redirect_policy() -> reqwest::redirect::Policy {
@@ -70,16 +81,12 @@ impl AppState {
         let default_cwd = document_dir.join("JsSandbox");
         fs::create_dir_all(&default_cwd).map_err(|error| error.to_string())?;
 
-        let run_cache = std::env::temp_dir().join("jssandbox-runs");
-        fs::create_dir_all(&run_cache).map_err(|error| error.to_string())?;
-        if let Ok(entries) = fs::read_dir(&run_cache) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("run-") && name.ends_with(".mjs") {
-                    let _ = fs::remove_file(entry.path());
-                }
-            }
-        }
+        let cache_root = app
+            .path()
+            .app_cache_dir()
+            .map(|directory| directory.join("runs"))
+            .unwrap_or_else(|_| user_data.join("runs"));
+        let run_cache = prepare_run_cache(cache_root)?;
 
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let exe_dir = std::env::current_exe()
@@ -250,6 +257,7 @@ impl AppState {
                 .redirect(redirect_policy())
                 .build()
                 .map_err(|error| error.to_string())?,
+            ai_http: build_ai_http_client()?,
         })
     }
 
@@ -257,6 +265,28 @@ impl AppState {
         self.runner.cancel();
         self.packages.cancel_all();
     }
+}
+
+/// Prepares a private per-user directory for transient compiled snippets. Only
+/// files matching the runner's own naming pattern are removed so stale files
+/// from previous runs cannot accumulate indefinitely.
+fn prepare_run_cache(directory: PathBuf) -> Result<PathBuf, String> {
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())?;
+    }
+    if let Ok(entries) = fs::read_dir(&directory) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("run-") && name.ends_with(".mjs") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(directory)
 }
 
 fn first_existing(candidates: &[Option<PathBuf>]) -> Option<PathBuf> {
@@ -396,4 +426,77 @@ pub fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_millis() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_ai_http_client, prepare_run_cache};
+    use std::fs;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn prepares_private_run_cache_and_removes_only_stale_runs() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("runs");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("run-stale.mjs"), "stale").unwrap();
+        fs::write(directory.join("keep.txt"), "keep").unwrap();
+
+        let prepared = prepare_run_cache(directory.clone()).unwrap();
+        assert_eq!(prepared, directory);
+        assert!(!directory.join("run-stale.mjs").exists());
+        assert!(directory.join("keep.txt").exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&directory).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+    }
+
+    #[tokio::test]
+    async fn ai_client_does_not_follow_redirects() {
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let target_hit = Arc::new(AtomicBool::new(false));
+        let target_flag = target_hit.clone();
+        let target_task = tokio::spawn(async move {
+            if let Ok((mut socket, _)) = target.accept().await {
+                target_flag.store(true, Ordering::SeqCst);
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+
+        let redirector = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let redirector_addr = redirector.local_addr().unwrap();
+        let redirect_task = tokio::spawn(async move {
+            if let Ok((mut socket, _)) = redirector.accept().await {
+                let mut buffer = [0u8; 1024];
+                let _ = socket.read(&mut buffer).await;
+                let response = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/steal\r\ncontent-length: 0\r\n\r\n"
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+
+        let client = build_ai_http_client().expect("AI client should build");
+        let response = client
+            .get(format!("http://{redirector_addr}/chat/completions"))
+            .send()
+            .await
+            .expect("redirect response should be returned as-is");
+        assert_eq!(response.status().as_u16(), 302);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!target_hit.load(Ordering::SeqCst));
+        target_task.abort();
+        redirect_task.abort();
+    }
 }

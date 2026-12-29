@@ -1,7 +1,7 @@
 {
-  "version": "3.0.0",
-  "url": "https://example.com/jssandbox/JsSandbox_3.0.0_x64-setup.exe",
+  "version": "4.0.0",
+  "url": "https://example.com/jssandbox/JsSandbox_4.0.0_x64-setup.exe",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "notes": "Describe the changes in this release. Line breaks are preserved in the update prompt.",
-  "publishedAt": "2026-12-13"
+  "publishedAt": "2026-12-26"
 }

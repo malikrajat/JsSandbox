@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -28,12 +29,19 @@ fn require_secure_secrets() -> bool {
         .unwrap_or(false)
 }
 
-fn read_file(path: &Path) -> SecretFile {
+fn read_file(path: &Path) -> Result<SecretFile, String> {
     let raw = match fs::read_to_string(path) {
         Ok(raw) => raw,
-        Err(_) => return SecretFile::new(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(SecretFile::new()),
+        Err(error) => return Err(format!("Could not read secrets.json: {error}")),
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    if raw.trim().is_empty() {
+        return Ok(SecretFile::new());
+    }
+    serde_json::from_str(&raw).map_err(|_| {
+        "The local secrets.json file is not valid JSON. Repair or remove it before saving new keys."
+            .to_string()
+    })
 }
 
 fn write_file(path: &Path, secrets: &SecretFile) -> Result<(), String> {
@@ -42,28 +50,48 @@ fn write_file(path: &Path, secrets: &SecretFile) -> Result<(), String> {
         .ok_or_else(|| "The secrets path has no parent directory.".to_string())?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
 
-    let temporary = path.with_extension("tmp");
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("secrets.json");
+    let temporary = parent.join(format!(
+        ".{file_name}.{}.tmp",
+        uuid::Uuid::new_v4().simple()
+    ));
     let body = format!(
         "{}\n",
         serde_json::to_string_pretty(secrets).map_err(|error| error.to_string())?
     );
-    fs::write(&temporary, body).map_err(|error| error.to_string())?;
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
+    let result = (|| -> Result<(), String> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temporary)
+            .map_err(|error| error.to_string())?;
+        file.write_all(body.as_bytes())
+            .map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        fs::rename(&temporary, path).map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
     }
-
-    fs::rename(&temporary, path).map_err(|error| error.to_string())?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-    }
-
-    Ok(())
+    result
 }
 
 #[cfg(windows)]
@@ -190,7 +218,7 @@ pub fn get_secret(path: &Path, name: &str) -> Option<String> {
         }
     }
 
-    let secrets = read_file(path);
+    let secrets = read_file(path).ok()?;
     let record = secrets.get(name)?;
     if !record.encrypted && require_secure_secrets() {
         return None;
@@ -214,9 +242,10 @@ pub fn set_secret(path: &Path, name: &str, value: &str) -> Result<(), String> {
     {
         if let Ok(entry) = keyring_entry(name) {
             if entry.set_password(value).is_ok() {
-                let mut secrets = read_file(path);
-                if secrets.remove(name).is_some() {
-                    write_file(path, &secrets)?;
+                if let Ok(mut secrets) = read_file(path) {
+                    if secrets.remove(name).is_some() {
+                        write_file(path, &secrets)?;
+                    }
                 }
                 return Ok(());
             }
@@ -229,7 +258,7 @@ pub fn set_secret(path: &Path, name: &str, value: &str) -> Result<(), String> {
             "Secure credential storage is unavailable and plaintext fallback is disabled by {REQUIRE_SECURE_SECRETS_ENV}."
         ));
     }
-    let mut secrets = read_file(path);
+    let mut secrets = read_file(path)?;
     secrets.insert(
         name.to_string(),
         SecretRecord {
@@ -248,7 +277,7 @@ pub fn clear_secret(path: &Path, name: &str) -> Result<(), String> {
         }
     }
 
-    let mut secrets = read_file(path);
+    let mut secrets = read_file(path)?;
     if secrets.remove(name).is_some() {
         write_file(path, &secrets)?;
     }
@@ -280,7 +309,41 @@ pub fn secrets_path(user_data: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{ai_key_secret_name, truthy};
+    use super::{ai_key_secret_name, clear_secret, get_secret, set_secret, truthy};
+    use std::fs;
+
+    #[test]
+    fn round_trips_secrets_and_restricts_file_permissions() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("secrets.json");
+
+        set_secret(&path, "test-key", "secret-value").unwrap();
+        assert_eq!(
+            get_secret(&path, "test-key").as_deref(),
+            Some("secret-value")
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        clear_secret(&path, "test-key").unwrap();
+        assert_eq!(get_secret(&path, "test-key"), None);
+    }
+
+    #[test]
+    fn refuses_to_overwrite_a_corrupt_secrets_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("secrets.json");
+        fs::write(&path, "not valid json").unwrap();
+
+        assert_eq!(get_secret(&path, "test-key"), None);
+        assert!(set_secret(&path, "test-key", "value").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not valid json");
+    }
 
     #[test]
     fn provider_keys_use_distinct_names() {

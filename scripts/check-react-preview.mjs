@@ -26,7 +26,13 @@ await page.waitForTimeout(6_000)
 console.log(await page.locator('.console-body').innerText())
 const frame = page.frameLocator('.preview-frame')
 console.log('h1 count:', await frame.locator('#react').count())
-console.log('h1 text:', await frame.locator('#react').innerText().catch(() => '(missing)'))
+console.log(
+  'h1 text:',
+  await frame
+    .locator('#react')
+    .innerText()
+    .catch(() => '(missing)')
+)
 console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
 await page.screenshot({ path: 'screenshots/v2-react-preview.png' })
 await app.close()

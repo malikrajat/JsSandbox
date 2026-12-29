@@ -7,9 +7,7 @@ const SNIPPETS_KEY = 'jssandbox:snippets.v1'
 const MAX_SNIPPETS = 500
 
 function isLanguage(value: unknown): value is Language {
-  return (
-    value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
-  )
+  return value === 'javascript' || value === 'typescript' || value === 'jsx' || value === 'tsx'
 }
 
 function isRuntime(value: unknown): value is Runtime {
@@ -23,9 +21,7 @@ function normalize(value: unknown): Snippet | null {
   return {
     id: raw.id,
     name:
-      typeof raw.name === 'string' && raw.name.trim()
-        ? raw.name.trim().slice(0, 80)
-        : 'Snippet',
+      typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'Snippet',
     code: raw.code,
     language: isLanguage(raw.language) ? raw.language : 'javascript',
     runtime: isRuntime(raw.runtime) ? raw.runtime : 'node',
@@ -68,10 +64,7 @@ export function useSnippets() {
     setSnippets((previous) => previous.filter((snippet) => snippet.id !== id))
   }, [])
 
-  const sorted = useMemo(
-    () => [...snippets].sort((a, b) => b.updatedAt - a.updatedAt),
-    [snippets]
-  )
+  const sorted = useMemo(() => [...snippets].sort((a, b) => b.updatedAt - a.updatedAt), [snippets])
 
   return { snippets: sorted, save, remove }
 }

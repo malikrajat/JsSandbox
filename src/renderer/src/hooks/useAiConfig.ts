@@ -30,13 +30,9 @@ function loadAiConfig(): AiConfig {
         ? stored.baseUrl.trim()
         : preset.baseUrl,
     model:
-      typeof stored.model === 'string' && stored.model.trim()
-        ? stored.model.trim()
-        : preset.model,
+      typeof stored.model === 'string' && stored.model.trim() ? stored.model.trim() : preset.model,
     systemPrompt:
-      typeof stored.systemPrompt === 'string'
-        ? stored.systemPrompt
-        : DEFAULT_AI_CONFIG.systemPrompt
+      typeof stored.systemPrompt === 'string' ? stored.systemPrompt : DEFAULT_AI_CONFIG.systemPrompt
   }
 }
 

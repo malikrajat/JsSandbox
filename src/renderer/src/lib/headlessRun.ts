@@ -1,9 +1,4 @@
-import type {
-  InspectNode,
-  Language,
-  RunEvent,
-  Runtime
-} from '../../../shared/types'
+import type { InspectNode, Language, RunEvent, Runtime } from '../../../shared/types'
 import type { ConsoleEntry, TimelineEntry } from '../types'
 import { newId } from './storage'
 import { redactEntries, redactText } from './redact'
@@ -147,20 +142,6 @@ async function runNodeIsolated(request: IsolatedRunRequest): Promise<IsolatedRun
           state = 'error'
           errorText = event.text
           if (event.durationMs !== undefined) durationMs = event.durationMs
-          break
-        case 'exit':
-          if (event.code !== 0) {
-            append(
-              'error',
-              `The runner exited with code ${event.code ?? 'unknown'}.`,
-              'Runner stopped',
-              undefined,
-              Date.now()
-            )
-            state = 'error'
-            errorText = `Runner exited with code ${event.code ?? 'unknown'}`
-          }
-          complete()
           break
         case 'done':
           durationMs = event.durationMs
@@ -322,21 +303,19 @@ async function runBrowserIsolated(request: IsolatedRunRequest): Promise<Isolated
     }
 
     const listener = (event: MessageEvent) => {
-      const data = event.data as
-        | {
-            __jssandbox?: boolean
-            type?: string
-            token?: string
-            level?: ConsoleEntry['kind']
-            text?: string
-            title?: string
-            durationMs?: number
-            line?: number
-            status?: string
-            location?: { line?: number; column?: number; length?: number }
-            inspect?: InspectNode
-          }
-        | null
+      const data = event.data as {
+        __jssandbox?: boolean
+        type?: string
+        token?: string
+        level?: ConsoleEntry['kind']
+        text?: string
+        title?: string
+        durationMs?: number
+        line?: number
+        status?: string
+        location?: { line?: number; column?: number; length?: number }
+        inspect?: InspectNode
+      } | null
       if (!data || data.__jssandbox !== true || data.token !== token) return
 
       if (data.type === 'ready') {
@@ -424,7 +403,5 @@ async function runBrowserIsolated(request: IsolatedRunRequest): Promise<Isolated
 
 /** Runs a snippet in isolation, outside the main console/preview state. */
 export function runIsolated(request: IsolatedRunRequest): Promise<IsolatedRunResult> {
-  return request.runtime === 'browser'
-    ? runBrowserIsolated(request)
-    : runNodeIsolated(request)
+  return request.runtime === 'browser' ? runBrowserIsolated(request) : runNodeIsolated(request)
 }

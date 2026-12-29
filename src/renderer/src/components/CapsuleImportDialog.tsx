@@ -30,7 +30,10 @@ export function CapsuleImportDialog({
   const profiles = capsule.environmentProfiles ?? []
   const profileVars = profiles.reduce((total, profile) => total + profile.vars.length, 0)
   const hasSnapshotExtras =
-    tabs > 1 || settingsCount > 0 || profiles.length > 0 || Boolean(capsule.environmentVariables?.length)
+    tabs > 1 ||
+    settingsCount > 0 ||
+    profiles.length > 0 ||
+    Boolean(capsule.environmentVariables?.length)
 
   return (
     <Modal
@@ -58,7 +61,9 @@ export function CapsuleImportDialog({
       <div className="runs-meta">
         <span>{LANGUAGE_LABELS[capsule.language]}</span>
         <span>{RUNTIME_LABELS[capsule.runtime]}</span>
-        <span>{tabs} workspace tab{tabs === 1 ? '' : 's'}</span>
+        <span>
+          {tabs} workspace tab{tabs === 1 ? '' : 's'}
+        </span>
         <span>{settingsCount} setting(s)</span>
         <span>
           {profiles.length > 0
@@ -82,7 +87,9 @@ export function CapsuleImportDialog({
         <div className="capsule-restore-summary">
           <span className="update-section-label">Restore preview</span>
           <ul>
-            {tabs > 1 && <li>Replaces the workspace with {tabs} snapshot tabs and selects the saved tab.</li>}
+            {tabs > 1 && (
+              <li>Replaces the workspace with {tabs} snapshot tabs and selects the saved tab.</li>
+            )}
             {settingsCount > 0 && (
               <li>
                 Applies the {settingsCount}-field settings subset (theme, defaults, layout, font

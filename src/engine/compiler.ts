@@ -29,8 +29,7 @@ export interface CompileFailure {
 }
 
 export type CompileResult =
-  | { ok: true; code: string; native?: boolean }
-  | { ok: false; error: CompileFailure }
+  { ok: true; code: string; native?: boolean } | { ok: false; error: CompileFailure }
 
 const LOADERS: Record<Language, 'js' | 'ts' | 'jsx' | 'tsx'> = {
   javascript: 'js',
@@ -59,18 +58,190 @@ function scriptKind(language: Language): ts.ScriptKind {
   }
 }
 
+const LAB_CALL_NAMES = new Set(['test', 'it', 'bench'])
+
+function addBindingName(names: Set<string>, name: ts.BindingName): void {
+  if (ts.isIdentifier(name)) {
+    names.add(name.text)
+    return
+  }
+  for (const element of name.elements) {
+    if (ts.isOmittedExpression(element)) continue
+    addBindingName(names, element.name)
+  }
+}
+
+function isBlockScopedVariableList(list: ts.VariableDeclarationList): boolean {
+  return (list.flags & ts.NodeFlags.BlockScoped) !== 0
+}
+
+function collectStatementScopedNames(
+  statements: readonly ts.Statement[],
+  names: Set<string>
+): void {
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      if (isBlockScopedVariableList(statement.declarationList)) {
+        for (const declaration of statement.declarationList.declarations) {
+          addBindingName(names, declaration.name)
+        }
+      }
+    } else if (
+      ts.isFunctionDeclaration(statement) ||
+      ts.isClassDeclaration(statement) ||
+      ts.isEnumDeclaration(statement) ||
+      ts.isImportEqualsDeclaration(statement)
+    ) {
+      if (statement.name) names.add(statement.name.text)
+    } else if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause
+      if (!clause || clause.isTypeOnly) continue
+      if (clause.name) names.add(clause.name.text)
+      const bindings = clause.namedBindings
+      if (!bindings) continue
+      if (ts.isNamespaceImport(bindings)) {
+        names.add(bindings.name.text)
+      } else {
+        for (const element of bindings.elements) {
+          if (!element.isTypeOnly) names.add(element.name.text)
+        }
+      }
+    }
+  }
+}
+
+/** Collects `var` declarations hoisted to the nearest function/module scope. */
+function collectVarNames(root: ts.Node, names: Set<string>): void {
+  const visit = (child: ts.Node) => {
+    if (
+      child !== root &&
+      (ts.isFunctionLike(child) ||
+        ts.isClassLike(child) ||
+        ts.isClassStaticBlockDeclaration(child) ||
+        ts.isModuleDeclaration(child))
+    ) {
+      return
+    }
+    if (ts.isVariableDeclarationList(child) && !isBlockScopedVariableList(child)) {
+      for (const declaration of child.declarations) {
+        addBindingName(names, declaration.name)
+      }
+    }
+    ts.forEachChild(child, visit)
+  }
+  ts.forEachChild(root, visit)
+}
+
+function collectFileScopeBindings(file: ts.SourceFile): Set<string> {
+  const names = new Set<string>()
+  collectStatementScopedNames(file.statements, names)
+  collectVarNames(file, names)
+  return names
+}
+
+function isFunctionScopeNode(node: ts.Node): node is ts.FunctionLikeDeclaration {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isConstructorDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) ||
+    ts.isSetAccessorDeclaration(node)
+  )
+}
+
+/**
+ * Rewrites top-level `test()`, `it()` and `bench()` calls so they carry their
+ * source line numbers. User-defined bindings with those names (function,
+ * variable, parameter, import, catch, destructuring, etc.) shadow the lab
+ * harness and must not be rewritten.
+ */
 function rewriteLabCalls(
   node: ts.Node,
   file: ts.SourceFile,
   source: string,
   start: number,
-  end: number
+  end: number,
+  initialScopes: readonly ReadonlySet<string>[]
 ): string {
   const edits: Array<{ start: number; end: number; text: string }> = []
+  const scopes: Array<ReadonlySet<string>> = [...initialScopes]
+  const isShadowed = (name: string) => scopes.some((scope) => scope.has(name))
+
   const visit = (child: ts.Node) => {
+    if (isFunctionScopeNode(child)) {
+      const bindings = new Set<string>()
+      for (const parameter of child.parameters) addBindingName(bindings, parameter.name)
+      if ((ts.isFunctionDeclaration(child) || ts.isFunctionExpression(child)) && child.name) {
+        bindings.add(child.name.text)
+      }
+      if (child.body) collectVarNames(child.body, bindings)
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
+    if (ts.isClassLike(child)) {
+      const bindings = new Set<string>()
+      if (child.name) bindings.add(child.name.text)
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
+    if (ts.isBlock(child) || ts.isModuleBlock(child)) {
+      const bindings = new Set<string>()
+      collectStatementScopedNames(child.statements, bindings)
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
+    if (ts.isSwitchStatement(child)) {
+      const bindings = new Set<string>()
+      for (const clause of child.caseBlock.clauses) {
+        collectStatementScopedNames(clause.statements, bindings)
+      }
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
+    if (ts.isCatchClause(child)) {
+      const bindings = new Set<string>()
+      if (child.variableDeclaration) addBindingName(bindings, child.variableDeclaration.name)
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
+    if (ts.isForStatement(child) || ts.isForInStatement(child) || ts.isForOfStatement(child)) {
+      const bindings = new Set<string>()
+      const initializer = child.initializer
+      if (
+        initializer &&
+        ts.isVariableDeclarationList(initializer) &&
+        isBlockScopedVariableList(initializer)
+      ) {
+        for (const declaration of initializer.declarations) {
+          addBindingName(bindings, declaration.name)
+        }
+      }
+      scopes.push(bindings)
+      ts.forEachChild(child, visit)
+      scopes.pop()
+      return
+    }
+
     if (ts.isCallExpression(child) && ts.isIdentifier(child.expression)) {
       const name = child.expression.text
-      if (name === 'test' || name === 'it' || name === 'bench') {
+      if (LAB_CALL_NAMES.has(name) && !isShadowed(name)) {
         const calleeStart = child.expression.getStart(file)
         const calleeEnd = child.expression.getEnd()
         if (calleeStart >= start && calleeEnd <= end) {
@@ -237,8 +408,7 @@ function buildMagicReplacements(
         node.kind !== ts.SyntaxKind.Block &&
         node.kind !== ts.SyntaxKind.ModuleBlock
       ) {
-        const startLine =
-          file.getLineAndCharacterOfPosition(start).line + 1
+        const startLine = file.getLineAndCharacterOfPosition(start).line + 1
         const endLine = file.getLineAndCharacterOfPosition(end).line + 1
         statements.push({ node, parent, start, end, startLine, endLine })
       }
@@ -274,20 +444,15 @@ function buildMagicReplacements(
     }
 
     const candidates = statements
-      .filter(
-        (entry) =>
-          entry.startLine <= comment.line && comment.line <= entry.endLine
-      )
+      .filter((entry) => entry.startLine <= comment.line && comment.line <= entry.endLine)
       .sort(
         (left, right) =>
-          left.end - left.start - (right.end - right.start) ||
-          right.start - left.start
+          left.end - left.start - (right.end - right.start) || right.start - left.start
       )
     const target = candidates[0]
     if (!target) continue
 
-    const expression =
-      comment.expression || defaultMagicExpression(target, source, file)
+    const expression = comment.expression || defaultMagicExpression(target, source, file)
     if (!expression) continue
 
     const logs = grouped.get(target) ?? []
@@ -347,6 +512,7 @@ export function instrumentSnippet(source: string, language: Language): string {
     magicComments.length > 0
       ? ts.createSourceFile(fileName, cleaned, ts.ScriptTarget.Latest, true, kind)
       : original
+  const fileBindings = collectFileScopeBindings(file)
   const replacements: Replacement[] = []
 
   let inDirectivePrologue = true
@@ -368,7 +534,7 @@ export function instrumentSnippet(source: string, language: Language): string {
     const start = expression.getStart(file)
     const end = expression.getEnd()
     const line = file.getLineAndCharacterOfPosition(start).line + 1
-    const expressionText = rewriteLabCalls(expression, file, cleaned, start, end)
+    const expressionText = rewriteLabCalls(expression, file, cleaned, start, end, [fileBindings])
     if (isConsoleCall(expression)) {
       replacements.push({
         start,
@@ -557,9 +723,7 @@ function failureResult(failure: BuildFailureResult, runtime: Runtime): CompileRe
 
   const messages = failure.errors.slice(0, 5)
   let text = messages.map(formatMessage).join('\n\n')
-  if (
-    /react\/jsx-runtime|Could not resolve "react"|Could not resolve "react-dom"/i.test(text)
-  ) {
+  if (/react\/jsx-runtime|Could not resolve "react"|Could not resolve "react-dom"/i.test(text)) {
     text +=
       '\n\nHint: JsSandbox bundles React for JSX, but this compile could not resolve react or react-dom. If the workspace overrides React, run "npm install react react-dom" in the working directory; otherwise check that the bundled engine resources are present (run "npm run build:engine").'
   }
@@ -592,14 +756,7 @@ export async function compileSnippet(
   const runtime: Runtime = options.runtime ?? 'node'
   const instrumented = instrumentSnippet(source, language)
   const nodePaths = options.nodePaths?.filter(Boolean)
-  const primary = await buildCode(
-    instrumented,
-    language,
-    cwd,
-    nodePaths,
-    runtime,
-    true
-  )
+  const primary = await buildCode(instrumented, language, cwd, nodePaths, runtime, true)
   if (primary.ok) return { ok: true, code: primary.code }
 
   // An instrumentation rewrite should never cause the source to stop compiling.
@@ -615,14 +772,7 @@ export async function compileSnippet(
       isRuntimeOnlyCompileFailure(untouched.errors) &&
       (runtime !== 'browser' || !hasStaticImports(source, language))
     if (canRunLenient) {
-      const lenient = await buildCode(
-        instrumented,
-        language,
-        cwd,
-        nodePaths,
-        runtime,
-        false
-      )
+      const lenient = await buildCode(instrumented, language, cwd, nodePaths, runtime, false)
       if (lenient.ok) {
         return {
           ok: true,

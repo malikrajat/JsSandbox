@@ -20,9 +20,12 @@ await page.waitForTimeout(1_000)
 await page.selectOption('.runtime-select', 'hybrid')
 await page.waitForTimeout(500)
 await page.evaluate(() => {
-  window.__jssandboxMonaco.editor.getEditors()[0].getModel().setValue(
-    "console.log('hybrid log')\ndocument.body.innerHTML = '<h1 id=\"hy\">Hi hybrid</h1>'\n'hybrid result'"
-  )
+  window.__jssandboxMonaco.editor
+    .getEditors()[0]
+    .getModel()
+    .setValue(
+      "console.log('hybrid log')\ndocument.body.innerHTML = '<h1 id=\"hy\">Hi hybrid</h1>'\n'hybrid result'"
+    )
 })
 
 for (const delay of [1000, 2000, 4000, 6000]) {
@@ -30,7 +33,14 @@ for (const delay of [1000, 2000, 4000, 6000]) {
   console.log(`\n--- after ${delay}ms more ---`)
   console.log('status:', (await page.locator('.statusbar').innerText()).replace(/\n/g, ' | '))
   console.log('console:', (await page.locator('.console-body').innerText()).replace(/\n/g, ' | '))
-  console.log('preview h1:', await page.frameLocator('.preview-frame').locator('#hy').innerText().catch(() => '(missing)'))
+  console.log(
+    'preview h1:',
+    await page
+      .frameLocator('.preview-frame')
+      .locator('#hy')
+      .innerText()
+      .catch(() => '(missing)')
+  )
 }
 await page.screenshot({ path: 'screenshots/hybrid-debug.png' })
 await app.close()

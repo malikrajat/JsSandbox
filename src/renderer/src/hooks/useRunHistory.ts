@@ -21,13 +21,10 @@ function normalizeRun(value: unknown): RunRecord | null {
     timestamp: raw.timestamp,
     code: raw.code,
     language:
-      raw.language === 'typescript' ||
-      raw.language === 'jsx' ||
-      raw.language === 'tsx'
+      raw.language === 'typescript' || raw.language === 'jsx' || raw.language === 'tsx'
         ? raw.language
         : 'javascript',
-    runtime:
-      raw.runtime === 'browser' || raw.runtime === 'hybrid' ? raw.runtime : 'node',
+    runtime: raw.runtime === 'browser' || raw.runtime === 'hybrid' ? raw.runtime : 'node',
     cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
     envKeys: Array.isArray(raw.envKeys)
       ? raw.envKeys.filter((key): key is string => typeof key === 'string').slice(0, 100)
@@ -96,9 +93,7 @@ function trimRuns(records: RunRecord[]): RunRecord[] {
 function loadRuns(): RunRecord[] {
   const stored = readJson<unknown>(RUNS_KEY, [])
   if (!Array.isArray(stored)) return []
-  return trimRuns(
-    stored.map(normalizeRun).filter((record): record is RunRecord => record !== null)
-  )
+  return trimRuns(stored.map(normalizeRun).filter((record): record is RunRecord => record !== null))
 }
 
 export function useRunHistory() {
@@ -108,19 +103,16 @@ export function useRunHistory() {
     writeJson(RUNS_KEY, runs)
   }, [runs])
 
-  const addRun = useCallback(
-    (record: Omit<RunRecord, 'id' | 'timestamp' | 'pinned'>) => {
-      const next: RunRecord = {
-        ...record,
-        id: newId(),
-        timestamp: Date.now(),
-        pinned: false
-      }
-      setRuns((previous) => trimRuns([next, ...previous]))
-      return next
-    },
-    []
-  )
+  const addRun = useCallback((record: Omit<RunRecord, 'id' | 'timestamp' | 'pinned'>) => {
+    const next: RunRecord = {
+      ...record,
+      id: newId(),
+      timestamp: Date.now(),
+      pinned: false
+    }
+    setRuns((previous) => trimRuns([next, ...previous]))
+    return next
+  }, [])
 
   const togglePin = useCallback((id: string) => {
     setRuns((previous) =>

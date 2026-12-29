@@ -1,9 +1,4 @@
-import type {
-  LabBenchResult,
-  LabTestResult,
-  Language,
-  Runtime
-} from '../../../shared/types'
+import type { LabBenchResult, LabTestResult, Language, Runtime } from '../../../shared/types'
 
 export interface LabDeclaration {
   kind: 'test' | 'bench'
@@ -22,9 +17,7 @@ export function findLabLine(
   kind: 'test' | 'bench'
 ): number | undefined {
   const names = kind === 'test' ? ['test', 'it'] : ['bench']
-  const pattern = new RegExp(
-    `\\b(?:${names.join('|')})\\s*\\(\\s*(['"\`])${escapeRegExp(name)}\\1`
-  )
+  const pattern = new RegExp(`\\b(?:${names.join('|')})\\s*\\(\\s*(['"\`])${escapeRegExp(name)}\\1`)
   const lines = code.split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
     if (pattern.test(lines[index])) return index + 1
@@ -57,9 +50,7 @@ export function labDeclarationAtCursor(
   cursorLine: number,
   kind?: 'test' | 'bench'
 ): LabDeclaration | null {
-  const declarations = listLabDeclarations(code).filter(
-    (entry) => !kind || entry.kind === kind
-  )
+  const declarations = listLabDeclarations(code).filter((entry) => !kind || entry.kind === kind)
   const atOrAbove = declarations.filter((entry) => entry.line <= cursorLine)
   if (atOrAbove.length > 0) return atOrAbove[atOrAbove.length - 1]
   return null
@@ -160,10 +151,7 @@ export function compareBenchmarks(
 }
 
 function fence(code: string, language: string): string {
-  const longest = Math.max(
-    2,
-    ...Array.from(code.matchAll(/`+/g), (match) => match[0].length)
-  )
+  const longest = Math.max(2, ...Array.from(code.matchAll(/`+/g), (match) => match[0].length))
   const ticks = '`'.repeat(longest + 1)
   return `${ticks}${language}\n${code.replace(/\s+$/, '')}\n${ticks}`
 }
@@ -233,7 +221,10 @@ export function formatLabMarkdown(
   if (tests.length === 0 && benches.length === 0) {
     lines.push('_No tests or benchmarks were recorded._', '')
   }
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()
+  return lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd()
 }
 
 export { fence as markdownFence }

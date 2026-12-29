@@ -154,9 +154,10 @@ export function AssistantPanel({
   const [rejectedHunks, setRejectedHunks] = useState<Record<string, number[]>>({})
   const [fixMessageIds, setFixMessageIds] = useState<Set<string>>(() => new Set())
   const [preview, setPreview] = useState<{ built: BuiltRequest; pending: boolean } | null>(null)
-  const [lastPrivacy, setLastPrivacy] = useState<{ findings: SecretFinding[]; total: number } | null>(
-    null
-  )
+  const [lastPrivacy, setLastPrivacy] = useState<{
+    findings: SecretFinding[]
+    total: number
+  } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const handledRequestRef = useRef('')
@@ -362,371 +363,369 @@ export function AssistantPanel({
 
   return (
     <>
-    <aside className="assistant-drawer" aria-label="AI assistant">
-      <header className="assistant-head">
-        <div className="assistant-title">
-          <span className="assistant-icon">
-            <SparkIcon />
-          </span>
-          <div>
-            <strong>AI assistant</strong>
-            <span>{config.model || 'Not configured'}</span>
+      <aside className="assistant-drawer" aria-label="AI assistant">
+        <header className="assistant-head">
+          <div className="assistant-title">
+            <span className="assistant-icon">
+              <SparkIcon />
+            </span>
+            <div>
+              <strong>AI assistant</strong>
+              <span>{config.model || 'Not configured'}</span>
+            </div>
           </div>
-        </div>
-        <div className="assistant-head-actions">
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onOpenSettings}
-            title="AI settings"
-            aria-label="AI settings"
-          >
-            <SettingsIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={clearChat}
-            title="Clear chat"
-            aria-label="Clear chat"
-          >
-            <TrashIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            title="Close assistant"
-            aria-label="Close assistant"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-      </header>
-
-      {!online && (
-        <div className="assistant-offline-note" role="status">
-          Offline: cloud AI providers need a connection; local model servers may still work.
-          Local snippets are unaffected.
-        </div>
-      )}
-
-      {verification && (
-        <div className={`assistant-verification is-${verification.status}`} role="status">
-          <div>
-            <strong>
-              {verification.status === 'running'
-                ? 'Verifying fix…'
-                : verification.status === 'passed'
-                  ? 'Fix verified'
-                  : 'Fix still failing'}
-            </strong>
-            <span>{verification.message}</span>
-            {verification.detail && <code>{verification.detail}</code>}
-          </div>
-          {verification.status !== 'running' && onClearVerification && (
+          <div className="assistant-head-actions">
             <button
               type="button"
-              className="icon-button subtle"
-              onClick={onClearVerification}
-              aria-label="Dismiss verification"
-              title="Dismiss"
+              className="icon-button"
+              onClick={onOpenSettings}
+              title="AI settings"
+              aria-label="AI settings"
+            >
+              <SettingsIcon />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={clearChat}
+              title="Clear chat"
+              aria-label="Clear chat"
+            >
+              <TrashIcon />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              title="Close assistant"
+              aria-label="Close assistant"
             >
               <CloseIcon />
             </button>
-          )}
-        </div>
-      )}
-
-      {!hasKey && (
-        <div className="assistant-setup">
-          <SparkIcon />
-          <div>
-            <strong>Add an API key to start</strong>
-            <p>JsSandbox uses your own provider key. It is stored in the Rust backend.</p>
           </div>
-          <button type="button" className="primary-button small" onClick={onOpenSettings}>
-            Set up AI
-          </button>
-        </div>
-      )}
+        </header>
 
-      <div className="assistant-messages" ref={scrollRef}>
-        {messages.length === 0 ? (
-          <div className="assistant-empty">
-            <div className="assistant-empty-icon">
-              <SparkIcon />
+        {!online && (
+          <div className="assistant-offline-note" role="status">
+            Offline: cloud AI providers need a connection; local model servers may still work. Local
+            snippets are unaffected.
+          </div>
+        )}
+
+        {verification && (
+          <div className={`assistant-verification is-${verification.status}`} role="status">
+            <div>
+              <strong>
+                {verification.status === 'running'
+                  ? 'Verifying fix…'
+                  : verification.status === 'passed'
+                    ? 'Fix verified'
+                    : 'Fix still failing'}
+              </strong>
+              <span>{verification.message}</span>
+              {verification.detail && <code>{verification.detail}</code>}
             </div>
-            <h3>Ask about your code</h3>
-            <p>
-              Generate a snippet, fix an error, or get a second opinion on the current tab.
-              The assistant can read editor errors and apply repairs back to the active tab.
-              Requests go directly to your configured provider with the code and diagnostics
-              you include.
-            </p>
-            <div className="assistant-suggestions">
-              {onExplainRun && (
-                <button
-                  type="button"
-                  className="suggestion-chip"
-                  onClick={onExplainRun}
-                  disabled={busy}
-                >
-                  Explain this run
-                </button>
-              )}
-              {SUGGESTIONS.map((suggestion) => (
-                <button
-                  type="button"
-                  className="suggestion-chip"
-                  key={suggestion}
-                  onClick={() => void send(suggestion)}
-                  disabled={!hasKey || busy}
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((message) => {
-            const code = message.role === 'assistant' ? codeFromMessage(message.content) : null
-            const hunks = code ? diffHunks(tab.code, code) : []
-            const stats = code ? diffStats(tab.code, code) : { added: 0, removed: 0 }
-            const rejected = new Set(rejectedHunks[message.id] ?? [])
-            const visibleHunks = hunks.filter((hunk) => !rejected.has(hunk.id))
-            return (
-              <article
-                className={`assistant-message ${message.role} ${message.error ? 'is-error' : ''}`}
-                key={message.id}
-              >
-                <div className="assistant-message-role">
-                  {message.role === 'user' ? 'You' : 'Assistant'}
-                </div>
-                <div className="assistant-message-body">
-                  {splitMessage(message.content).map((part, index) =>
-                    part.type === 'code' ? (
-                      <pre className="assistant-code" key={index}>
-                        {part.content}
-                      </pre>
-                    ) : part.content.trim() ? (
-                      <div className="assistant-message-text" key={index}>
-                        {part.content.trim()}
-                      </div>
-                    ) : null
-                  )}
-                </div>
-                {code && (
-                  <>
-                    {hunks.length > 0 && (
-                      <details className="assistant-diff" open>
-                        <summary>
-                          Inline diff ({hunks.length} hunk{hunks.length === 1 ? '' : 's'}, +
-                          {stats.added} / -{stats.removed})
-                        </summary>
-                        {visibleHunks.length === 0 ? (
-                          <div className="assistant-diff-empty">All hunks rejected.</div>
-                        ) : (
-                          visibleHunks.map((hunk) => (
-                            <div className="diff-hunk" key={hunk.id}>
-                              <div className="diff-hunk-head">
-                                <span>
-                                  @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
-                                  {hunk.newCount} @@
-                                </span>
-                                <div className="diff-hunk-actions">
-                                  <button
-                                    type="button"
-                                    className="primary-button tiny"
-                                    onClick={() => {
-                                      const next = applyHunks(tab.code, code, [hunk.id])
-                                      insert(message, next, 'replace')
-                                      setRejectedHunks((previous) => ({
-                                        ...previous,
-                                        [message.id]: []
-                                      }))
-                                    }}
-                                  >
-                                    Accept hunk
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="ghost-button tiny"
-                                    onClick={() =>
-                                      setRejectedHunks((previous) => ({
-                                        ...previous,
-                                        [message.id]: [
-                                          ...(previous[message.id] ?? []),
-                                          hunk.id
-                                        ]
-                                      }))
-                                    }
-                                  >
-                                    Reject
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="diff-hunk-lines">
-                                {hunk.lines.map((line, index) => (
-                                  <div
-                                    className={`diff-hunk-line is-${line.type}`}
-                                    key={`${hunk.id}-${index}`}
-                                  >
-                                    <span className="diff-number">
-                                      {line.type === 'remove' ? line.oldLine : line.newLine}
-                                    </span>
-                                    <span className="diff-prefix">
-                                      {line.type === 'add'
-                                        ? '+'
-                                        : line.type === 'remove'
-                                          ? '-'
-                                          : ' '}
-                                    </span>
-                                    <span className="diff-text">{line.text || ' '}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </details>
-                    )}
-                    <div className="assistant-message-actions">
-                      <button
-                        type="button"
-                        className="primary-button tiny"
-                        onClick={() => insert(message, code, 'replace')}
-                      >
-                        {autoAppliedId === message.id
-                          ? 'Applied'
-                          : insertedId === message.id
-                            ? 'Inserted'
-                            : 'Replace code'}
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost-button tiny"
-                        onClick={() => insert(message, code, 'append')}
-                      >
-                        Append
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost-button tiny"
-                        onClick={() => void navigator.clipboard.writeText(message.content)}
-                      >
-                        Copy
-                      </button>
-                      {autoAppliedId === message.id && (
-                        <span className="assistant-applied">Applied automatically</span>
-                      )}
-                    </div>
-                  </>
-                )}
-              </article>
-            )
-          })
-        )}
-        {busy && (
-          <div className="assistant-thinking">
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-            <span>Thinking…</span>
-          </div>
-        )}
-      </div>
-
-      <footer className="assistant-composer">
-        <textarea
-          ref={inputRef}
-          className="assistant-input"
-          placeholder={hasKey ? 'Ask for code, an explanation, or a fix…' : 'Add an API key first'}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          rows={3}
-          disabled={!hasKey || busy}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              void send()
-            }
-          }}
-        />
-        {lastPrivacy && lastPrivacy.total > 0 && (
-          <div className="assistant-privacy-note" role="status">
-            Privacy guard redacted {lastPrivacy.total} potential secret
-            {lastPrivacy.total === 1 ? '' : 's'} before sending
-            {lastPrivacy.findings.length > 0
-              ? ` (${lastPrivacy.findings.map((finding) => `${finding.label} ×${finding.count}`).join(', ')})`
-              : ''}
-            .
-          </div>
-        )}
-        <div className="assistant-composer-foot">
-          <div className="assistant-composer-options">
-            <button
-              type="button"
-              className="ghost-button tiny assistant-preview-button"
-              onClick={openPayloadPreview}
-              disabled={!hasKey || busy || !input.trim()}
-              title="Inspect the exact redacted request before sending"
-            >
-              <EyeIcon />
-              Preview payload
-            </button>
-            <label className="check-row compact">
-              <input
-                type="checkbox"
-                checked={includeCode}
-                onChange={(event) => setIncludeCode(event.target.checked)}
-              />
-              <span>Include code and errors</span>
-            </label>
-            <label
-              className="check-row compact"
-              title="Opt-in: replace the active tab automatically when the AI returns an edit. Undo restores the previous code."
-            >
-              <input
-                type="checkbox"
-                checked={autoApply}
-                onChange={(event) => setAutoApply(event.target.checked)}
-              />
-              <span>Auto-apply edits</span>
-            </label>
-            {canUndo && onUndo && (
+            {verification.status !== 'running' && onClearVerification && (
               <button
                 type="button"
-                className="ghost-button tiny"
-                onClick={onUndo}
-                title="Restore the code from before the last AI edit"
+                className="icon-button subtle"
+                onClick={onClearVerification}
+                aria-label="Dismiss verification"
+                title="Dismiss"
               >
-                Undo last edit
+                <CloseIcon />
               </button>
             )}
           </div>
-          <button
-            type="button"
-            className="primary-button small"
-            onClick={() => void send()}
-            disabled={!hasKey || busy || !input.trim()}
-          >
-            Send
-          </button>
+        )}
+
+        {!hasKey && (
+          <div className="assistant-setup">
+            <SparkIcon />
+            <div>
+              <strong>Add an API key to start</strong>
+              <p>JsSandbox uses your own provider key. It is stored in the Rust backend.</p>
+            </div>
+            <button type="button" className="primary-button small" onClick={onOpenSettings}>
+              Set up AI
+            </button>
+          </div>
+        )}
+
+        <div className="assistant-messages" ref={scrollRef}>
+          {messages.length === 0 ? (
+            <div className="assistant-empty">
+              <div className="assistant-empty-icon">
+                <SparkIcon />
+              </div>
+              <h3>Ask about your code</h3>
+              <p>
+                Generate a snippet, fix an error, or get a second opinion on the current tab. The
+                assistant can read editor errors and apply repairs back to the active tab. Requests
+                go directly to your configured provider with the code and diagnostics you include.
+              </p>
+              <div className="assistant-suggestions">
+                {onExplainRun && (
+                  <button
+                    type="button"
+                    className="suggestion-chip"
+                    onClick={onExplainRun}
+                    disabled={busy}
+                  >
+                    Explain this run
+                  </button>
+                )}
+                {SUGGESTIONS.map((suggestion) => (
+                  <button
+                    type="button"
+                    className="suggestion-chip"
+                    key={suggestion}
+                    onClick={() => void send(suggestion)}
+                    disabled={!hasKey || busy}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((message) => {
+              const code = message.role === 'assistant' ? codeFromMessage(message.content) : null
+              const hunks = code ? diffHunks(tab.code, code) : []
+              const stats = code ? diffStats(tab.code, code) : { added: 0, removed: 0 }
+              const rejected = new Set(rejectedHunks[message.id] ?? [])
+              const visibleHunks = hunks.filter((hunk) => !rejected.has(hunk.id))
+              return (
+                <article
+                  className={`assistant-message ${message.role} ${message.error ? 'is-error' : ''}`}
+                  key={message.id}
+                >
+                  <div className="assistant-message-role">
+                    {message.role === 'user' ? 'You' : 'Assistant'}
+                  </div>
+                  <div className="assistant-message-body">
+                    {splitMessage(message.content).map((part, index) =>
+                      part.type === 'code' ? (
+                        <pre className="assistant-code" key={index}>
+                          {part.content}
+                        </pre>
+                      ) : part.content.trim() ? (
+                        <div className="assistant-message-text" key={index}>
+                          {part.content.trim()}
+                        </div>
+                      ) : null
+                    )}
+                  </div>
+                  {code && (
+                    <>
+                      {hunks.length > 0 && (
+                        <details className="assistant-diff" open>
+                          <summary>
+                            Inline diff ({hunks.length} hunk{hunks.length === 1 ? '' : 's'}, +
+                            {stats.added} / -{stats.removed})
+                          </summary>
+                          {visibleHunks.length === 0 ? (
+                            <div className="assistant-diff-empty">All hunks rejected.</div>
+                          ) : (
+                            visibleHunks.map((hunk) => (
+                              <div className="diff-hunk" key={hunk.id}>
+                                <div className="diff-hunk-head">
+                                  <span>
+                                    @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
+                                    {hunk.newCount} @@
+                                  </span>
+                                  <div className="diff-hunk-actions">
+                                    <button
+                                      type="button"
+                                      className="primary-button tiny"
+                                      onClick={() => {
+                                        const next = applyHunks(tab.code, code, [hunk.id])
+                                        insert(message, next, 'replace')
+                                        setRejectedHunks((previous) => ({
+                                          ...previous,
+                                          [message.id]: []
+                                        }))
+                                      }}
+                                    >
+                                      Accept hunk
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ghost-button tiny"
+                                      onClick={() =>
+                                        setRejectedHunks((previous) => ({
+                                          ...previous,
+                                          [message.id]: [...(previous[message.id] ?? []), hunk.id]
+                                        }))
+                                      }
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="diff-hunk-lines">
+                                  {hunk.lines.map((line, index) => (
+                                    <div
+                                      className={`diff-hunk-line is-${line.type}`}
+                                      key={`${hunk.id}-${index}`}
+                                    >
+                                      <span className="diff-number">
+                                        {line.type === 'remove' ? line.oldLine : line.newLine}
+                                      </span>
+                                      <span className="diff-prefix">
+                                        {line.type === 'add'
+                                          ? '+'
+                                          : line.type === 'remove'
+                                            ? '-'
+                                            : ' '}
+                                      </span>
+                                      <span className="diff-text">{line.text || ' '}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </details>
+                      )}
+                      <div className="assistant-message-actions">
+                        <button
+                          type="button"
+                          className="primary-button tiny"
+                          onClick={() => insert(message, code, 'replace')}
+                        >
+                          {autoAppliedId === message.id
+                            ? 'Applied'
+                            : insertedId === message.id
+                              ? 'Inserted'
+                              : 'Replace code'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost-button tiny"
+                          onClick={() => insert(message, code, 'append')}
+                        >
+                          Append
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost-button tiny"
+                          onClick={() => void navigator.clipboard.writeText(message.content)}
+                        >
+                          Copy
+                        </button>
+                        {autoAppliedId === message.id && (
+                          <span className="assistant-applied">Applied automatically</span>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </article>
+              )
+            })
+          )}
+          {busy && (
+            <div className="assistant-thinking">
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span>Thinking…</span>
+            </div>
+          )}
         </div>
-      </footer>
-    </aside>
-    <AiPayloadPreviewDialog
-      open={preview !== null}
-      request={preview?.built.request ?? null}
-      findings={preview?.built.findings ?? []}
-      total={preview?.built.total ?? 0}
-      pending={preview?.pending ?? false}
-      onClose={() => setPreview(null)}
-      onConfirm={() => {
-        if (preview) void dispatchSend(preview.built)
-      }}
-    />
+
+        <footer className="assistant-composer">
+          <textarea
+            ref={inputRef}
+            className="assistant-input"
+            placeholder={
+              hasKey ? 'Ask for code, an explanation, or a fix…' : 'Add an API key first'
+            }
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            rows={3}
+            disabled={!hasKey || busy}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                void send()
+              }
+            }}
+          />
+          {lastPrivacy && lastPrivacy.total > 0 && (
+            <div className="assistant-privacy-note" role="status">
+              Privacy guard redacted {lastPrivacy.total} potential secret
+              {lastPrivacy.total === 1 ? '' : 's'} before sending
+              {lastPrivacy.findings.length > 0
+                ? ` (${lastPrivacy.findings.map((finding) => `${finding.label} ×${finding.count}`).join(', ')})`
+                : ''}
+              .
+            </div>
+          )}
+          <div className="assistant-composer-foot">
+            <div className="assistant-composer-options">
+              <button
+                type="button"
+                className="ghost-button tiny assistant-preview-button"
+                onClick={openPayloadPreview}
+                disabled={!hasKey || busy || !input.trim()}
+                title="Inspect the exact redacted request before sending"
+              >
+                <EyeIcon />
+                Preview payload
+              </button>
+              <label className="check-row compact">
+                <input
+                  type="checkbox"
+                  checked={includeCode}
+                  onChange={(event) => setIncludeCode(event.target.checked)}
+                />
+                <span>Include code and errors</span>
+              </label>
+              <label
+                className="check-row compact"
+                title="Opt-in: replace the active tab automatically when the AI returns an edit. Undo restores the previous code."
+              >
+                <input
+                  type="checkbox"
+                  checked={autoApply}
+                  onChange={(event) => setAutoApply(event.target.checked)}
+                />
+                <span>Auto-apply edits</span>
+              </label>
+              {canUndo && onUndo && (
+                <button
+                  type="button"
+                  className="ghost-button tiny"
+                  onClick={onUndo}
+                  title="Restore the code from before the last AI edit"
+                >
+                  Undo last edit
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="primary-button small"
+              onClick={() => void send()}
+              disabled={!hasKey || busy || !input.trim()}
+            >
+              Send
+            </button>
+          </div>
+        </footer>
+      </aside>
+      <AiPayloadPreviewDialog
+        open={preview !== null}
+        request={preview?.built.request ?? null}
+        findings={preview?.built.findings ?? []}
+        total={preview?.built.total ?? 0}
+        pending={preview?.pending ?? false}
+        onClose={() => setPreview(null)}
+        onConfirm={() => {
+          if (preview) void dispatchSend(preview.built)
+        }}
+      />
     </>
   )
 }

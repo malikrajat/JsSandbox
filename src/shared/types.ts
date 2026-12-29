@@ -148,7 +148,6 @@ export type RunEvent =
       location?: RunLocation
     }
   | { kind: 'done'; runId: string; durationMs: number }
-  | { kind: 'exit'; runId: string; code: number | null }
 
 export interface AppInfo {
   version: string
@@ -304,9 +303,7 @@ export interface JsSandboxApi {
   pickDirectory(): Promise<string | null>
   onRunEvent(listener: (event: RunEvent) => void): () => void
   listPackages(cwd: string): Promise<PackageInfo[]>
-  startPackageOperation(
-    request: PackageOperationRequest
-  ): Promise<{ jobId: string }>
+  startPackageOperation(request: PackageOperationRequest): Promise<{ jobId: string }>
   cancelPackageOperation(jobId: string): Promise<void>
   onPackageEvent(listener: (event: PackageEvent) => void): () => void
   hasApiKey(providerId?: string): Promise<boolean>
@@ -318,9 +315,7 @@ export interface JsSandboxApi {
   notifyUpdate(notification: UpdateNotification): Promise<boolean>
   onUpdateNotificationClick(listener: () => void): () => void
   downloadUpdate(request: UpdateDownloadRequest): Promise<UpdateDownloadResult>
-  onUpdateDownloadProgress(
-    listener: (progress: UpdateDownloadProgress) => void
-  ): () => void
+  onUpdateDownloadProgress(listener: (progress: UpdateDownloadProgress) => void): () => void
   openExternal(url: string): Promise<void>
   menuAction(action: MenuAction): Promise<void>
   openFile(): Promise<OpenFileResult | null>

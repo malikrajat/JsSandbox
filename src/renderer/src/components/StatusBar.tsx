@@ -79,11 +79,7 @@ export function StatusBar({
     .filter(Boolean)
     .join('\n\n')
   const showTypeChip =
-    typeLoading ||
-    !!typeError ||
-    typePackages.length > 0 ||
-    typeMissing.length > 0 ||
-    typeTruncated
+    typeLoading || !!typeError || typePackages.length > 0 || typeMissing.length > 0 || typeTruncated
 
   return (
     <footer className="statusbar">

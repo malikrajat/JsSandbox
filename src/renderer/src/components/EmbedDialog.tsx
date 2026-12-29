@@ -35,18 +35,16 @@ export function EmbedDialog({
   useEffect(() => {
     if (!open) return
     const listener = (event: MessageEvent) => {
-      const data = event.data as
-        | {
-            __jssandbox?: boolean
-            type?: string
-            token?: string
-            text?: string
-            title?: string
-            level?: string
-            status?: string
-            line?: number
-          }
-        | null
+      const data = event.data as {
+        __jssandbox?: boolean
+        type?: string
+        token?: string
+        text?: string
+        title?: string
+        level?: string
+        status?: string
+        line?: number
+      } | null
       if (!data || data.__jssandbox !== true || data.token !== token) return
       if (data.type === 'ready') {
         const source = event.source as Window | null
@@ -125,7 +123,9 @@ export function EmbedDialog({
         />
         <div className="embed-preview-output" aria-label="Embed preview output">
           {output.length === 0 ? (
-            <span className="embed-preview-empty">Console output from the embed preview appears here.</span>
+            <span className="embed-preview-empty">
+              Console output from the embed preview appears here.
+            </span>
           ) : (
             output.map((line, index) => (
               <div className="embed-preview-line" key={`${index}-${line}`}>
@@ -147,9 +147,9 @@ export function EmbedDialog({
         />
       </label>
       <p className="settings-note">
-        Paste this HTML into any page or Markdown renderer that allows sandboxed iframes. The
-        iframe contains the bundled snippet, preview and console output with no external
-        requests or Node.js access.
+        Paste this HTML into any page or Markdown renderer that allows sandboxed iframes. The iframe
+        contains the bundled snippet, preview and console output with no external requests or
+        Node.js access.
       </p>
     </Modal>
   )

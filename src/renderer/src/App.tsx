@@ -68,6 +68,7 @@ import { accessibilityDataset } from './lib/accessibility'
 import {
   applyBackupArchive,
   buildBackupArchive,
+  hasSensitiveBackupContents,
   parseBackupArchive,
   type BackupArchive,
   type BackupSummary
@@ -77,12 +78,7 @@ import { buildStandaloneHtml } from './lib/exportHtml'
 import { externalFileDecision, isTabDirty } from './lib/files'
 import { formatSnippet } from './lib/format'
 import { runIsolated, type IsolatedRunResult } from './lib/headlessRun'
-import {
-  findLabLine,
-  formatLabMarkdown,
-  labDeclarationAtCursor,
-  summarizeTests
-} from './lib/lab'
+import { findLabLine, formatLabMarkdown, labDeclarationAtCursor, summarizeTests } from './lib/lab'
 import { formatRunAsMarkdown } from './lib/markdown'
 import {
   checkRegressionPin,
@@ -216,11 +212,12 @@ function baseName(path: string): string {
 }
 
 function suggestedFileName(name: string, language: Language): string {
-  const trimmed = name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').slice(0, 100)
+  const trimmed = name
+    .trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
+    .slice(0, 100)
   const base = trimmed || 'Snippet'
-  return /\.[a-z0-9]{1,5}$/i.test(base)
-    ? base
-    : `${base}.${LANGUAGE_EXTENSIONS[language]}`
+  return /\.[a-z0-9]{1,5}$/i.test(base) ? base : `${base}.${LANGUAGE_EXTENSIONS[language]}`
 }
 
 function loadSplit(): number {
@@ -298,9 +295,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [assistantOpen, setAssistantOpen] = useState(false)
-  const [aiUndo, setAiUndo] = useState<{ tabId: string; code: string; name: string } | null>(
-    null
-  )
+  const [aiUndo, setAiUndo] = useState<{ tabId: string; code: string; name: string } | null>(null)
   const [renameSignal, setRenameSignal] = useState(0)
   const [hasAiKey, setHasAiKey] = useState(false)
   const [packagesVersion, setPackagesVersion] = useState(0)
@@ -347,11 +342,10 @@ export default function App() {
     archive: BackupArchive
     summary: BackupSummary
     fileName: string
+    includeSensitive: boolean
   } | null>(null)
   const [activeBaselineId, setActiveBaselineId] = useState<string | null>(null)
-  const [labWatch, setLabWatch] = useState(
-    () => readString('jssandbox:lab-watch.v1', '0') === '1'
-  )
+  const [labWatch, setLabWatch] = useState(() => readString('jssandbox:lab-watch.v1', '0') === '1')
   const timelineView = consoleView === 'timeline'
   const setTimelineView = useCallback((updater: boolean | ((value: boolean) => boolean)) => {
     setConsoleView((current) => {
@@ -416,8 +410,7 @@ export default function App() {
   const isMac = appInfo?.platform === 'darwin'
   const runtime = activeTab.runtime
   const language = activeTab.language
-  const previewVisible =
-    (runtime === 'browser' || runtime === 'hybrid') && activeTab.preview
+  const previewVisible = (runtime === 'browser' || runtime === 'hybrid') && activeTab.preview
   const aiProvider = getAiProvider(aiConfig.provider)
   const resolvedThemeMode: 'light' | 'dark' =
     settings.themeMode === 'system' ? (systemDark ? 'dark' : 'light') : settings.themeMode
@@ -447,13 +440,17 @@ export default function App() {
 
   const envCount = Object.keys(envRecord).length
   const envSignature = useMemo(
-    () => JSON.stringify(Object.keys(envRecord).sort().map((key) => [key, envRecord[key]])),
+    () =>
+      JSON.stringify(
+        Object.keys(envRecord)
+          .sort()
+          .map((key) => [key, envRecord[key]])
+      ),
     [envRecord]
   )
 
   const makeRunKey = useCallback(
-    (code: string) =>
-      [activeId, language, runtime, cwd, envSignature, code].join('\u0000'),
+    (code: string) => [activeId, language, runtime, cwd, envSignature, code].join('\u0000'),
     [activeId, language, runtime, cwd, envSignature]
   )
   const runKey = useMemo(() => makeRunKey(activeTab.code), [makeRunKey, activeTab.code])
@@ -1078,7 +1075,8 @@ export default function App() {
     restoreSnapshot({
       entries: snapshot.entries,
       timeline: snapshot.timeline,
-      state: snapshot.state === 'error' ? 'error' : snapshot.state === 'success' ? 'success' : 'idle',
+      state:
+        snapshot.state === 'error' ? 'error' : snapshot.state === 'success' ? 'success' : 'idle',
       durationMs: typeof snapshot.durationMs === 'number' ? snapshot.durationMs : null,
       marker: snapshot.marker
     })
@@ -1435,7 +1433,10 @@ export default function App() {
 
       if (modifier && event.key === 'Tab' && tabs.length > 1) {
         consume()
-        const index = Math.max(0, tabs.findIndex((tab) => tab.id === activeId))
+        const index = Math.max(
+          0,
+          tabs.findIndex((tab) => tab.id === activeId)
+        )
         const step = event.shiftKey ? -1 : 1
         const next = tabs[(index + step + tabs.length) % tabs.length]
         selectTab(next.id)
@@ -1740,8 +1741,7 @@ export default function App() {
 
       for (const entry of markers) {
         const code = markerCode(entry)
-        const severity =
-          entry.severity === monaco.MarkerSeverity.Error ? 'error' : 'warning'
+        const severity = entry.severity === monaco.MarkerSeverity.Error ? 'error' : 'warning'
         lines.push(
           `${entry.startLineNumber}:${entry.startColumn} ${severity}${code ? ` ${code}` : ''}: ${entry.message}`
         )
@@ -1759,19 +1759,13 @@ export default function App() {
     }
 
     if (marker) {
-      lines.push(
-        `runtime error at line ${marker.line}, column ${marker.column}: ${marker.message}`
-      )
+      lines.push(`runtime error at line ${marker.line}, column ${marker.column}: ${marker.message}`)
     }
 
     return lines.join('\n')
   }, [entries, marker])
 
-  const handleInsertAiCode = (
-    code: string,
-    mode: 'replace' | 'append',
-    tabId?: string
-  ) => {
+  const handleInsertAiCode = (code: string, mode: 'replace' | 'append', tabId?: string) => {
     const target = tabs.find((entry) => entry.id === tabId) ?? activeTab
     const next =
       mode === 'replace'
@@ -1782,9 +1776,7 @@ export default function App() {
     setAiUndo({ tabId: target.id, code: target.code, name: target.name })
     updateTab(target.id, { code: next })
     showToast(
-      mode === 'replace'
-        ? `AI updated ${target.name}.`
-        : `AI code appended to ${target.name}.`
+      mode === 'replace' ? `AI updated ${target.name}.` : `AI code appended to ${target.name}.`
     )
   }
 
@@ -1874,14 +1866,13 @@ export default function App() {
   const openBugCapsuleExport = useCallback(
     async (scope: 'capsule' | 'workspace' = 'capsule') => {
       try {
-        const preview = await window.jssandbox.workspacePreview(cwd).catch(
-          () => ({}) as WorkspacePreview
-        )
+        const preview = await window.jssandbox
+          .workspacePreview(cwd)
+          .catch(() => ({}) as WorkspacePreview)
         const latest = runs[0] ?? null
-        const capsuleEntries = redactEntries(
-          latest ? latest.entries : entries,
-          allEnvValues
-        ).map((entry) => ({ ...entry, inspect: undefined }))
+        const capsuleEntries = redactEntries(latest ? latest.entries : entries, allEnvValues).map(
+          (entry) => ({ ...entry, inspect: undefined })
+        )
         const capsuleTimeline = (latest ? latest.timeline : timeline).map((entry) => ({
           ...entry,
           text: entry.text ? redactText(entry.text, allEnvValues) : entry.text
@@ -2010,7 +2001,7 @@ export default function App() {
       try {
         const kind = capsule.tabs && capsule.tabs.length > 1 ? 'snapshot' : 'capsule'
         const result = await window.jssandbox.saveFile({
-          suggestedName: `JsSandbox-${appInfo?.version ?? '3.0.0'}-${kind}.jssandbox`,
+          suggestedName: `JsSandbox-${appInfo?.version ?? 'export'}-${kind}.jssandbox`,
           content: JSON.stringify(capsule, null, 2)
         })
         if (!result) return
@@ -2052,9 +2043,7 @@ export default function App() {
         skipTabClearRef.current = true
         addTab({
           name:
-            capsule.notes.trim().slice(0, 48) ||
-            name.replace(/\.jssandbox$/i, '') ||
-            'Bug capsule',
+            capsule.notes.trim().slice(0, 48) || name.replace(/\.jssandbox$/i, '') || 'Bug capsule',
           code: capsule.code,
           language: capsule.language,
           runtime: capsule.runtime,
@@ -2104,9 +2093,7 @@ export default function App() {
       } else {
         addTab({
           name:
-            capsule.notes.trim().slice(0, 48) ||
-            name.replace(/\.jssandbox$/i, '') ||
-            'Bug capsule',
+            capsule.notes.trim().slice(0, 48) || name.replace(/\.jssandbox$/i, '') || 'Bug capsule',
           code: capsule.code,
           language: capsule.language,
           runtime: capsule.runtime,
@@ -2146,7 +2133,13 @@ export default function App() {
 
   const handleCopyRunMarkdown = useCallback(async () => {
     const status =
-      state === 'error' ? 'error' : state === 'success' ? 'success' : state === 'running' ? 'running' : 'idle'
+      state === 'error'
+        ? 'error'
+        : state === 'success'
+          ? 'success'
+          : state === 'running'
+            ? 'running'
+            : 'idle'
     const markdown = formatRunAsMarkdown({
       name: activeTab.name,
       code: redactText(activeTab.code, secretValues),
@@ -2230,16 +2223,7 @@ export default function App() {
           : `Saved the expected output for ${activeTab.name}.`
       )
     },
-    [
-      activeSnapshot,
-      activeTab,
-      durationMs,
-      entries,
-      hasRun,
-      saveSnapshotRecord,
-      showToast,
-      state
-    ]
+    [activeSnapshot, activeTab, durationMs, entries, hasRun, saveSnapshotRecord, showToast, state]
   )
 
   const handleDeleteSnapshot = useCallback(
@@ -2365,9 +2349,7 @@ export default function App() {
             })
           )
         } catch (error) {
-          results.push(
-            skippedPinCheck(pin, error instanceof Error ? error.message : String(error))
-          )
+          results.push(skippedPinCheck(pin, error instanceof Error ? error.message : String(error)))
         }
       }
       return results
@@ -2405,18 +2387,28 @@ export default function App() {
       setPendingBackup({
         archive: parsed.archive,
         summary: parsed.summary,
-        fileName: file.name
+        fileName: file.name,
+        includeSensitive: false
       })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
     }
   }, [appInfo?.version, showToast])
 
+  const handlePendingBackupSensitiveChange = useCallback((includeSensitive: boolean) => {
+    setPendingBackup((previous) => (previous ? { ...previous, includeSensitive } : previous))
+  }, [])
+
   const handleConfirmImportData = useCallback(() => {
     if (!pendingBackup) return
-    const count = applyBackupArchive(localStorage, pendingBackup.archive)
+    const includeSensitive = pendingBackup.includeSensitive
+    const count = applyBackupArchive(localStorage, pendingBackup.archive, { includeSensitive })
     setPendingBackup(null)
-    showToast(`Restored ${count} data sets. Reloading…`)
+    const skippedSensitive =
+      !includeSensitive && hasSensitiveBackupContents(pendingBackup.summary.sensitive)
+    showToast(
+      `Restored ${count} data sets${skippedSensitive ? ' (sensitive settings skipped)' : ''}. Reloading…`
+    )
     window.setTimeout(() => window.location.reload(), 450)
   }, [pendingBackup, showToast])
 
@@ -2548,8 +2540,7 @@ export default function App() {
       increaseFontSize: () => nudgeFontSize(1),
       decreaseFontSize: () => nudgeFontSize(-1),
       toggleFullScreen: () => void window.jssandbox.menuAction('toggleFullScreen'),
-      toggleActivityBar: () =>
-        updateSettings({ showActivityBar: !settings.showActivityBar }),
+      toggleActivityBar: () => updateSettings({ showActivityBar: !settings.showActivityBar }),
       toggleStatusBar: () => updateSettings({ showStatusBar: !settings.showStatusBar }),
       setLayout: (layout: WorkspaceLayout) => updateSettings({ layout }),
 
@@ -2854,14 +2845,24 @@ export default function App() {
       keywords: 'restore backup archive import everything',
       run: () => void handleImportData()
     },
-    ...(['general', 'editor', 'formatting', 'appearance', 'environment', 'packages', 'ai', 'advanced', 'data'] as SettingsSection[]).map(
-      (section) => ({
-        id: `settings-${section}`,
-        title: `Open settings: ${section}`,
-        group: 'Settings',
-        run: () => openSettings(section)
-      })
-    ),
+    ...(
+      [
+        'general',
+        'editor',
+        'formatting',
+        'appearance',
+        'environment',
+        'packages',
+        'ai',
+        'advanced',
+        'data'
+      ] as SettingsSection[]
+    ).map((section) => ({
+      id: `settings-${section}`,
+      title: `Open settings: ${section}`,
+      group: 'Settings',
+      run: () => openSettings(section)
+    })),
     ...snippets.map((snippet) => ({
       id: `snippet-open-${snippet.id}`,
       title: `Open snippet: ${snippet.name}`,
@@ -3150,10 +3151,7 @@ export default function App() {
                   >
                     <span />
                   </div>
-                  <div
-                    className="preview-pane"
-                    style={{ flexBasis: `${previewSplit}%` }}
-                  >
+                  <div className="preview-pane" style={{ flexBasis: `${previewSplit}%` }}>
                     <div className="preview-head">
                       <span className="preview-title">
                         <GlobeIcon />
@@ -3353,6 +3351,8 @@ export default function App() {
         open={pendingBackup !== null}
         fileName={pendingBackup?.fileName ?? ''}
         summary={pendingBackup?.summary ?? null}
+        includeSensitive={pendingBackup?.includeSensitive ?? false}
+        onIncludeSensitiveChange={handlePendingBackupSensitiveChange}
         onClose={() => setPendingBackup(null)}
         onConfirm={handleConfirmImportData}
       />
@@ -3378,11 +3378,7 @@ export default function App() {
         onClose={() => setEmbedPreview(null)}
       />
 
-      <OfflineInfoDialog
-        open={offlineOpen}
-        online={online}
-        onClose={() => setOfflineOpen(false)}
-      />
+      <OfflineInfoDialog open={offlineOpen} online={online} onClose={() => setOfflineOpen(false)} />
 
       <GuidedTour open={tourOpen} onClose={closeTour} />
 
